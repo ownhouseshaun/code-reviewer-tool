@@ -90,10 +90,11 @@ def execute(root: Path, label: str, extra_semgrep: list[str]) -> tuple[Review, l
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda sc: sc.execute(root), scanners))
     # Bandit and our Semgrep rules often flag the same line; keep the TForge rule (it has the why/fix text).
-    tf_lines = {(f.file, f.line) for r in results if r.name == "semgrep" for f in r.findings}
+    tf_lines = [(f.file, f.line or 0) for r in results if r.name == "semgrep" for f in r.findings]
     for r in results:
         if r.name == "bandit":
-            r.findings = [f for f in r.findings if (f.file, f.line) not in tf_lines]
+            r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT
+                          and not any(f.file == fl and abs((f.line or 0) - ln) <= 3 for fl, ln in tf_lines)]
     excluded = baseline.load_excludes(root)
     if excluded:
         for r in results:

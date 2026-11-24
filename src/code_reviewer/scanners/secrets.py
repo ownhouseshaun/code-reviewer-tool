@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -34,7 +35,8 @@ class SecretsScanner(Scanner):
             return self._gitleaks(root)
         if find_tool("detect-secrets"):
             r = self._detect_secrets(root)
-            r.detail = "gitleaks not installed: used detect-secrets (current files only, no git history)"
+            note = "gitleaks not installed: used detect-secrets (current files only, no git history)"
+            r.detail = f"{note}; {r.detail}" if r.detail else note
             return r
         return ScannerResult(self.name, self.covers, Status.NOT_RUN, "neither gitleaks nor detect-secrets is installed")
 
@@ -77,10 +79,14 @@ class SecretsScanner(Scanner):
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[:300])
         data = json.loads(proc.stdout)
-        findings = []
+        findings, suppressed = [], []
         for path, items in data.get("results", {}).items():
             for item in items:
                 line_text = _line(root / path, item.get("line_number"))
+                reason = _false_positive(root / path, item, line_text)
+                if reason:
+                    suppressed.append(f"{path}:{item.get('line_number')} ({reason})")
+                    continue
                 findings.append(Finding(
                     rule_id="SECRET-" + item["type"].lower().replace(" ", "-"),
                     severity=Severity.BLOCKER,
@@ -88,7 +94,30 @@ class SecretsScanner(Scanner):
                     file=path, line=item.get("line_number"), tool="detect-secrets",
                     evidence=_mask(line_text), why=WHY, fix=FIX, category="secrets",
                 ))
-        return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
+        detail = f"{len(suppressed)} likely false alarm(s) set aside: {'; '.join(suppressed)}" if suppressed else ""
+        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+
+
+PLACEHOLDERS = re.compile(r"(?i)^(bad|fake|dummy|test|example|sample|changeme|placeholder|xxx+|your[-_]?|<|\$\{|\{\{|os\.environ|process\.env)")
+
+
+def _false_positive(path: Path, item: dict, line: str) -> str:
+    """Only obvious non-secrets are set aside, and every one is listed in the report."""
+    kind = item.get("type", "")
+    if kind == "Private Key":
+        # A real key has its base64 body on the following lines; a detection regex or docs do not.
+        try:
+            lines = path.read_text(errors="replace").splitlines()
+            nxt = lines[item.get("line_number", 1)] if item.get("line_number", 0) < len(lines) else ""
+        except OSError:
+            return ""
+        if not re.fullmatch(r"[A-Za-z0-9+/=]{40,}", nxt.strip()):
+            return "key header with no key body, e.g. a detection pattern"
+    if kind == "Secret Keyword":
+        values = re.findall(r"[=:]\s*[\"']([^\"']*)[\"']", line)
+        if values and all(len(v) < 8 or PLACEHOLDERS.match(v) for v in values):
+            return f"placeholder value {values[0]!r}"
+    return ""
 
 
 def _line(path: Path, n: int | None) -> str:

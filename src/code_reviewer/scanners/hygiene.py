@@ -61,6 +61,17 @@ class HygieneScanner(Scanner):
                     why="Very large files mix concerns and are hard to review properly.",
                     fix="Split data access, business logic and UI into separate modules.", category="quality"))
 
+        locks = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "npm-shrinkwrap.json"}
+        for pkg in (p for p in files if p.name == "package.json"):
+            if not any((pkg.parent / l).exists() for l in locks):
+                f.append(Finding(
+                    "DEP-NO-LOCKFILE", Severity.MED, "JavaScript dependencies have no lock file",
+                    rel(root, pkg), None, "built-in", evidence=rel(root, pkg),
+                    why="Without a lock file every install can pull different versions, and the dependencies "
+                        "cannot be checked for known vulnerabilities.",
+                    fix="Run `npm install` and commit package-lock.json (or the yarn/pnpm equivalent).",
+                    category="dependencies"))
+
         for p in files:
             if p.name == "Dockerfile" or p.name.startswith("Dockerfile."):
                 text = p.read_text(errors="replace")

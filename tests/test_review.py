@@ -18,6 +18,9 @@ PLANTED = {
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
     "TF-SILENT-EXCEPT", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
     "DEP-UNPINNED", "DEP-VULN-requests", "TF-DEBUG-ENABLED",
+    "TF-JS-EVAL", "TF-JS-RAW-HTML", "TF-JS-SHELL-EXEC", "TF-JS-SQL-STRING-BUILD", "TF-JS-CORS-ANY-ORIGIN",
+    "TF-JS-TOKEN-IN-LOCALSTORAGE", "TF-JS-INSECURE-RANDOM-TOKEN", "TF-JS-JWT-HARDCODED-SECRET", "TF-JS-TLS-OFF",
+    "DEP-NO-LOCKFILE",
 }
 
 
@@ -121,3 +124,26 @@ def test_every_tforge_rule_has_a_planted_example():
 
 def test_report_json_has_schema_version(fixture_review):
     assert json.loads(report.to_json(fixture_review, Severity.HIGH))["schema_version"] == report.SCHEMA_VERSION
+
+
+def test_obvious_false_alarms_are_set_aside_and_listed(fixture_review):
+    flagged = {(f.file, f.line) for f in fixture_review.findings if f.rule_id.startswith("SECRET-")}
+    src = (FIXTURE / "app.py").read_text().splitlines()
+    bad_key_line = next(i for i, l in enumerate(src, 1) if '"bad-key"' in l)
+    pattern_line = next(i for i, l in enumerate(src, 1) if "BEGIN RSA PRIVATE KEY" in l)
+    assert ("app.py", bad_key_line) not in flagged and ("app.py", pattern_line) not in flagged
+    secrets = next(r for r in fixture_review.results if r.name == "secrets")
+    assert "false alarm" in secrets.detail  # set aside, but never silently
+    assert any(f.rule_id == "SECRET-aws-access-key" for f in fixture_review.findings)  # real ones still caught
+
+
+def test_safe_sql_patterns_are_not_flagged(fixture_review):
+    src = (FIXTURE / "server.js").read_text().splitlines()
+    safe_line = next(i for i, l in enumerate(src, 1) if "quote(tbl)" in l)
+    sql = [f for f in fixture_review.findings if f.rule_id == "TF-JS-SQL-STRING-BUILD"]
+    assert sql and all(f.line != safe_line for f in sql)
+
+
+def test_semgrep_findings_carry_real_code_as_evidence(fixture_review):
+    sg = [f for f in fixture_review.findings if f.tool == "semgrep"]
+    assert sg and all(f.evidence and "requires login" not in f.evidence for f in sg)

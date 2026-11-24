@@ -52,3 +52,10 @@ def _save_json(name, data):
 
 
 DEBUG = True
+
+
+def test_rejects_bad_key(post):
+    return post("/ingest", api_key="bad-key")
+
+
+PRIVATE_KEY_PATTERN = r"-----BEGIN RSA PRIVATE KEY-----"

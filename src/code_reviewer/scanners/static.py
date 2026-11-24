@@ -10,6 +10,20 @@ from ..models import Finding, ScannerResult, Severity, Status
 from .base import EXCLUDED_DIRS, Scanner, find_tool, iter_files, rel, run
 
 CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".cs", ".rb", ".php")
+LANG_OF = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".ts": "typescript", ".tsx": "typescript",
+           ".go": "go", ".java": "java", ".cs": "csharp", ".rb": "ruby", ".php": "php"}
+
+
+def rule_languages() -> set[str]:
+    import re
+    langs = set()
+    for f in RULES_DIR.glob("*.yml"):
+        for m in re.findall(r"languages:\s*\[([^\]]+)\]", f.read_text()):
+            langs |= {x.strip() for x in m.split(",")}
+    return langs
+
+# Bandit checks that only say "review this call"; they stay visible but cannot block.
+AUDIT_ONLY = {"B310", "B404", "B603", "B607"}
 
 RULES_DIR = Path(__file__).resolve().parent.parent / "rules" / "semgrep"
 
@@ -60,12 +74,19 @@ class SemgrepScanner(Scanner):
                 severity=Severity.parse(sev),
                 title=r["extra"]["message"].split("\n")[0],
                 file=rel(root, r["path"]), line=r["start"]["line"], tool="semgrep",
-                evidence=r["extra"].get("lines", "").strip()[:300],
+                evidence=_snippet(root, r),
                 why=meta.get("why", ""), fix=meta.get("fix", ""),
                 category=meta.get("category", "security"),
                 references=meta.get("references", []),
             ))
         detail = f"{scanned} files scanned" + (f"; {len(errors)} could not be parsed" if errors else "")
+        # Say plainly which code had no rules at all: "RAN" must not suggest coverage that isn't there.
+        counts: dict[str, int] = {}
+        for p in iter_files(root, CODE_SUFFIXES):
+            counts[LANG_OF[p.suffix.lower()]] = counts.get(LANG_OF[p.suffix.lower()], 0) + 1
+        uncovered = {l: n for l, n in counts.items() if l not in rule_languages()}
+        if uncovered and len(self.configs) == 1:
+            detail += "; NO RULES YET for " + ", ".join(f"{l} ({n} files)" for l, n in sorted(uncovered.items()))
         return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
 
 
@@ -86,7 +107,9 @@ class BanditScanner(Scanner):
         findings = []
         for r in data.get("results", []):
             sev = Severity.parse(r["issue_severity"])
-            if r["issue_confidence"] == "LOW" and sev > Severity.LOW:
+            if r["test_id"] in AUDIT_ONLY:
+                sev = Severity.LOW  # "look at this" hints, not flaws
+            elif r["issue_confidence"] == "LOW" and sev > Severity.LOW:
                 sev = Severity(sev - 1)  # low-confidence guesses don't get to block on their own
             findings.append(Finding(
                 rule_id=f"BANDIT-{r['test_id']}", severity=sev, title=r["issue_text"],
@@ -96,3 +119,12 @@ class BanditScanner(Scanner):
                 references=[r.get("more_info", "")],
             ))
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
+
+
+def _snippet(root: Path, r: dict) -> str:
+    """Semgrep OSS now returns 'requires login' instead of the code, so read the lines ourselves."""
+    try:
+        lines = (root / r["path"]).read_text(errors="replace").splitlines()
+        return "\n".join(lines[r["start"]["line"] - 1:r["end"]["line"]])[:300].strip()
+    except (OSError, IndexError):
+        return ""
