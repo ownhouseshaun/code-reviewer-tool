@@ -43,6 +43,7 @@ class Finding:
     category: str = "security"
     references: list[str] = field(default_factory=list)
     regulations: list[str] = field(default_factory=list)
+    ai_note: dict | None = None  # Claude's verdict; advisory only, never changes the gate
 
     @property
     def fingerprint(self) -> str:

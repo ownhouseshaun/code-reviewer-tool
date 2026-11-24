@@ -15,7 +15,7 @@ WORKDIR /opt/code-reviewer
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY policies ./policies
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir '.[ai]'
 
 RUN useradd --create-home reviewer
 USER reviewer

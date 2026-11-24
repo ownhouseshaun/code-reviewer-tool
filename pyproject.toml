@@ -1,6 +1,6 @@
 [project]
 name = "code-reviewer"
-version = "0.3.0"
+version = "0.4.0"
 description = "TForge code reviewer: security, data-protection and AI-governance checks for any project"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -12,7 +12,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+ai = ["anthropic>=2.13"]
+dev = ["pytest>=8", "anthropic>=2.13"]
 
 [project.scripts]
 code-reviewer = "code_reviewer.cli:main"

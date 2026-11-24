@@ -52,6 +52,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--fail-at", default="HIGH", choices=[x.name for x in Severity],
                    help="lowest severity that fails the review (default: HIGH)")
     s.add_argument("--policies", default=str(DEFAULT_POLICIES), help="folder holding policies and regulations")
+    s.add_argument("--ai", action="store_true",
+                   help="add the Claude review (sends redacted code to the AI; see --ai-dry-run)")
+    s.add_argument("--ai-dry-run", action="store_true",
+                   help="write exactly what --ai would send to ai-payload.txt, without sending anything")
     s.add_argument("--semgrep-config", action="append", default=[],
                    help="extra Semgrep config, e.g. p/default (needs semgrep.dev access)")
     a = p.parse_args(argv)
@@ -66,6 +70,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"not a folder: {root}", file=sys.stderr)
                 return 2
         review, notes = execute(root, label, a.semgrep_config)
+        if a.ai or a.ai_dry_run:
+            from .ai.review import AIReviewer
+            reviewer = AIReviewer()
+            Path(a.out).mkdir(parents=True, exist_ok=True)
+            if a.ai_dry_run:
+                (Path(a.out) / "ai-payload.txt").write_text(reviewer.payload(root, review.findings))
+                print(f"  AI dry run: payload written to {Path(a.out).resolve()}/ai-payload.txt (nothing sent)")
+            else:
+                review.results.append(reviewer.review(root, review.findings))
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

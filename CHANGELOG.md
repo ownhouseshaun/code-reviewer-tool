@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-11-24)
+- Phase 3: optional AI review (`--ai`, `--ai-dry-run`). Claude checks findings in context, explains them,
+  suggests fixes and looks for missed issues in risky files. Redaction before sending; secret files never
+  sent; AI verdicts and suggestions are advisory and never change PASS/FAIL; outages show NOT RUN.
+- `scripts/eval_ai.py` measures the AI against planted flaws, decoy alarms and a manipulation attempt.
+- A leak test caught unquoted `SECRET=value` lines and `.env` files reaching the payload; both fixed.
+
 ## 0.3.0 (2026-11-24)
 - Phase 2: AI rules (prompt injection, model output executed or rendered as HTML), privacy rules (personal data
   and credentials in logs, telemetry SDKs), data-flow inventory of every outside service, AI broker and

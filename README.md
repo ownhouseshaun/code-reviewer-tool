@@ -4,7 +4,7 @@ One command that reviews any TForge project for security holes, leaked secrets, 
 data protection and AI-governance gaps, and gives a **PASS** or **FAIL**. The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
-Status: **phase 2** (core scanners, report, gate, AI / privacy / data-flow rules, compliance summary). Plan: *Code Review Reviewer: Research and Plan*.
+Status: **phase 3** (core scanners, report, gate, AI / privacy / data-flow rules, compliance summary, AI review layer). Plan: *Code Review Reviewer: Research and Plan*.
 
 To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
@@ -13,7 +13,7 @@ To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Ch
 Needs Python 3.14 or newer.
 
 ```bash
-uv venv -p 3.14 && . .venv/bin/activate && uv pip install -e '.[dev]'
+uv venv -p 3.14 && . .venv/bin/activate && uv pip install -e '.[dev]'   # '.[ai]' for the AI review only
 ```
 
 ```bash
@@ -62,6 +62,38 @@ docker run --rm -v "$PWD:/work:ro" -v "$PWD/review-output:/out" code-reviewer sc
 Every report also has a **compliance summary** (findings mapped to POPIA, EU AI Act and ISO/IEC 42001 clauses,
 checked against the texts in `policies/`) and a list of **checks a code review cannot do**, so a PASS is never
 mistaken for compliance.
+
+## AI review (optional)
+
+```bash
+code-reviewer scan /path/to/project --ai-dry-run
+```
+
+```bash
+code-reviewer scan /path/to/project --ai
+```
+
+`--ai` asks Claude (`claude-opus-5-5` by default) to check each finding in context, explain it in plain
+English, suggest a fix, and look for issues the scanners missed. Run `--ai-dry-run` first: it writes
+`ai-payload.txt` with exactly what would be sent, and sends nothing.
+
+| Safeguard | How |
+|---|---|
+| Nothing sensitive leaves | Secrets, keys, emails, phone numbers, SA ID numbers, card numbers and IPs are replaced with `[REDACTED:...]`. `.env`, key and credential files are never sent. |
+| AI can't pass or fail a project | AI verdicts are shown beside findings; a "likely false alarm" never closes one. Issues only the AI raised are marked advisory and excluded from the gate. |
+| Code can't steer the AI | The prompt treats code as untrusted data and the reply is forced into a fixed JSON shape. The evaluation includes a manipulation test. |
+| Outages don't break deploys | If the AI is unreachable, unconfigured or declines, the step shows NOT RUN and the rest of the review stands. |
+
+Connection: direct to Anthropic with `ANTHROPIC_API_KEY`, or through the ATLAS gateway with
+`CODE_REVIEWER_AI_BASE_URL`. Direct calls use Anthropic's server-side refusal fallback; gateway calls don't
+send beta parameters. `CODE_REVIEWER_AI_MODEL`, `CODE_REVIEWER_AI_EFFORT` (default `high`) and
+`CODE_REVIEWER_AI_MAX_FILES` (default 12) control model, depth and cost.
+
+Measure it against known answers before trusting it:
+
+```bash
+python scripts/eval_ai.py
+```
 
 ## Exceptions and exclusions
 

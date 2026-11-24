@@ -1,0 +1,92 @@
+"""Remove secrets and personal information before any code leaves the machine.
+
+Everything sent to the AI passes through `redact()`. It replaces values with typed placeholders such as
+[REDACTED:EMAIL] so the model still understands the code's shape. It errs towards removing too much.
+"""
+
+from __future__ import annotations
+
+import re
+
+# Order matters: specific patterns before generic ones.
+PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)),
+    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
+    ("AWS_KEY", re.compile(r"\b(AKIA|ASIA)[A-Z0-9]{16}\b")),
+    ("API_KEY", re.compile(r"\b(sk-(?:ant-|or-|proj-)?[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{30,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})")),
+    ("URL_CREDENTIALS", re.compile(r"(?<=://)[^/\s:@'\"]+:[^/\s@'\"]+(?=@)")),
+    ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("SA_ID", re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}[01][89]\d(?!\d)")),
+    ("PHONE", re.compile(r"(?<![\w])(?:\+27|0)[\s-]?[1-9]\d[\s-]?\d{3}[\s-]?\d{4}(?!\d)")),
+    ("CARD", re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")),
+    ("IP", re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")),
+]
+# Assignments whose value is a secret by name: password = "...", "apiKey": "...".
+SECRET_ASSIGN = re.compile(
+    r"""(?ix)(\b[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|
+    client[_-]?secret|auth|credential|conn(?:ection)?[_-]?string|database_url|dsn)[\w.-]*\b["']?\s*[:=]\s*)
+    (["'`])([^"'`\n]{4,})\2""")
+# Unquoted assignments in env, ini and YAML files: SECRET_KEY=abc, api_key: abc.
+SECRET_ASSIGN_BARE = re.compile(
+    r"""(?im)^(\s*(?:export\s+)?[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|
+    client[_-]?secret|credential|database_url|dsn)[\w.-]*\s*[:=]\s*)(?!["'`\[])(\S{4,})""".replace("\n    ", ""))
+# Files that are never sent, whatever redaction would do.
+NEVER_SEND = re.compile(r"(?i)(^|/)(\.env(\..*)?|.*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|"
+                        r"credentials(\..*)?|secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc|\.netrc)$")
+
+
+def never_send(path: str) -> bool:
+    return bool(NEVER_SEND.search(path)) and not path.endswith((".example", ".sample", ".template"))
+
+
+# Long random-looking strings (high entropy) that slipped past the named patterns.
+LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9/+_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9/+_-])")
+
+
+def _looks_random(s: str) -> bool:
+    if s.isdigit() or s.isalpha() and (s.islower() or s.isupper()):
+        return False
+    classes = sum(bool(re.search(p, s)) for p in (r"[a-z]", r"[A-Z]", r"\d"))
+    return classes >= 2 and len(set(s)) > 12
+
+
+def redact(text: str) -> tuple[str, dict[str, int]]:
+    """Return the redacted text and a count of what was removed, for the report."""
+    counts: dict[str, int] = {}
+
+    def sub(label: str, pattern: re.Pattern, s: str, group: int = 0) -> str:
+        def repl(m: re.Match) -> str:
+            counts[label] = counts.get(label, 0) + 1
+            if group:
+                return m.group(1) + m.group(2) + f"[REDACTED:{label}]" + m.group(2)
+            return f"[REDACTED:{label}]"
+        return pattern.sub(repl, s)
+
+    for label, pattern in PATTERNS:
+        if label in ("IP",):
+            continue
+        text = sub(label, pattern, text)
+    text = sub("SECRET", SECRET_ASSIGN, text, group=3)
+
+    def bare_repl(m: re.Match) -> str:
+        if m.group(2).startswith("[REDACTED"):
+            return m.group()
+        counts["SECRET"] = counts.get("SECRET", 0) + 1
+        return m.group(1) + "[REDACTED:SECRET]"
+    text = SECRET_ASSIGN_BARE.sub(bare_repl, text)
+
+    def long_repl(m: re.Match) -> str:
+        if "[REDACTED" in m.group() or not _looks_random(m.group()):
+            return m.group()
+        counts["TOKEN"] = counts.get("TOKEN", 0) + 1
+        return "[REDACTED:TOKEN]"
+    text = LONG_TOKEN.sub(long_repl, text)
+
+    def ip_repl(m: re.Match) -> str:
+        parts = [int(p) for p in m.group().split(".")]
+        if any(p > 255 for p in parts) or m.group() in ("127.0.0.1", "0.0.0.0"):
+            return m.group()
+        counts["IP"] = counts.get("IP", 0) + 1
+        return "[REDACTED:IP]"
+    text = PATTERNS[-1][1].sub(ip_repl, text)
+    return text, counts

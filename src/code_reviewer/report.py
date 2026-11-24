@@ -19,7 +19,8 @@ REQUIRED_SCANNERS = {"secrets", "semgrep"}
 
 def gate(review: Review, fail_at: Severity) -> tuple[bool, list[str]]:
     reasons = []
-    blocking = [f for f in review.findings if f.severity >= fail_at]
+    # AI suggestions are advisory: the AI can never pass or fail a project on its own.
+    blocking = [f for f in review.findings if f.severity >= fail_at and f.tool != "ai-review"]
     if blocking:
         reasons.append(f"{len(blocking)} open finding(s) at {fail_at.name} or above")
     for r in review.results:
@@ -92,6 +93,15 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
                 out += ["```", f.evidence, "```", ""]
             if f.why:
                 out += [f"**What it means.** {f.why}", ""]
+            if f.ai_note:
+                label = {"confirmed": "AI review: confirmed", "likely_false_positive":
+                         "AI review: likely a false alarm (a person must decide; the finding stays open)",
+                         "needs_human": "AI review: needs a person to check"}[f.ai_note["verdict"]]
+                out += [f"**{label}.** {f.ai_note['explanation']}", ""]
+                if f.ai_note.get("fix") and f.ai_note["verdict"] != "likely_false_positive":
+                    out += [f"**AI-suggested fix.** {f.ai_note['fix']}", ""]
+            if f.tool == "ai-review":
+                out += ["*Raised by the AI review only. Advisory: it does not affect PASS/FAIL until a person confirms it.*", ""]
             if f.fix:
                 out += [f"**Fix.** {f.fix}", ""]
     if not fs:
