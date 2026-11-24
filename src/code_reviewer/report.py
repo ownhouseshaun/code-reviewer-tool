@@ -9,6 +9,9 @@ from pathlib import Path
 from . import __version__
 from .models import Finding, Review, Severity, Status
 
+# Bump when report.json changes shape in a way readers must notice.
+SCHEMA_VERSION = 1
+
 # Scanners the review cannot pass without: no coverage means no verdict.
 REQUIRED_SCANNERS = {"secrets", "semgrep"}
 
@@ -122,7 +125,7 @@ def _where(f: Finding) -> str:
 def to_json(review: Review, fail_at: Severity) -> str:
     passed, reasons = gate(review, fail_at)
     return json.dumps({
-        "tool": "code-reviewer", "version": __version__, "target": review.target, "commit": review.commit,
+        "schema_version": SCHEMA_VERSION, "tool": "code-reviewer", "version": __version__, "target": review.target, "commit": review.commit,
         "started": review.started, "passed": passed, "gate_reasons": reasons, "fail_at": fail_at.name,
         "scanners": [{"name": r.name, "status": r.status, "detail": r.detail, "findings": len(r.findings)}
                      for r in review.results],

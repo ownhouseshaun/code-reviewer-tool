@@ -49,3 +49,6 @@ def save_keys(keys):
 
 def _save_json(name, data):
     pass
+
+
+DEBUG = True

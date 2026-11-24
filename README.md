@@ -6,6 +6,8 @@ of the manager's reviews: verdict, fix order, findings with evidence and fixes, 
 
 Status: **phase 1** (core scanners, report, gate). Plan: *Code Review Reviewer: Research and Plan*.
 
+To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Run it
 
 Needs Python 3.14 or newer.

@@ -17,7 +17,7 @@ PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
     "TF-SILENT-EXCEPT", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
-    "DEP-UNPINNED", "DEP-VULN-requests",
+    "DEP-UNPINNED", "DEP-VULN-requests", "TF-DEBUG-ENABLED",
 }
 
 
@@ -110,3 +110,14 @@ def test_cli_writes_all_reports_and_exit_code(tmp_path):
         assert (tmp_path / f"report.{ext}").stat().st_size > 0
     sarif = json.loads((tmp_path / "report.sarif").read_text())
     assert sarif["runs"][0]["results"]
+
+
+def test_every_tforge_rule_has_a_planted_example():
+    import re
+    rules_dir = Path(__file__).parents[1] / "src" / "code_reviewer" / "rules" / "semgrep"
+    ids = {m for f in rules_dir.glob("*.yml") for m in re.findall(r"id: (TF-[A-Z0-9-]+)", f.read_text())}
+    assert ids - PLANTED == set(), f"rules without a planted example: {ids - PLANTED}"
+
+
+def test_report_json_has_schema_version(fixture_review):
+    assert json.loads(report.to_json(fixture_review, Severity.HIGH))["schema_version"] == report.SCHEMA_VERSION
