@@ -1,0 +1,98 @@
+"""Static analysis: Semgrep with our own rule files, and Bandit for Python."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+from ..models import Finding, ScannerResult, Severity, Status
+from .base import EXCLUDED_DIRS, Scanner, find_tool, iter_files, rel, run
+
+CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".cs", ".rb", ".php")
+
+RULES_DIR = Path(__file__).resolve().parent.parent / "rules" / "semgrep"
+
+
+class SemgrepScanner(Scanner):
+    name = "semgrep"
+    covers = "Insecure code patterns (injection, unsafe settings, TForge rules) in any language"
+    tool = "semgrep"
+
+    def __init__(self, extra_configs: list[str] | None = None):
+        # Registry packs (e.g. "p/default") need semgrep.dev; our own rules always work offline.
+        self.configs = [str(RULES_DIR), *(extra_configs or [])]
+
+    def scan(self, root: Path) -> ScannerResult:
+        # Pass files explicitly. Scanning "." makes Semgrep silently skip untracked files and anything its
+        # default ignore list calls a test folder, then report success on 0 files.
+        targets = [rel(root, p) for p in iter_files(root)]
+        if not targets:
+            return ScannerResult(self.name, self.covers, Status.NOT_RUN, "no files to scan")
+        results, errors, scanned = [], [], 0
+        for i in range(0, len(targets), 400):
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
+                out = Path(tmp.name)
+            cmd = [find_tool("semgrep"), "scan", "--json", "--metrics", "off", "--disable-version-check",
+                   "--quiet", "--no-git-ignore", "--timeout", "60", "--output", str(out)]
+            for c in self.configs:
+                cmd += ["--config", c]
+            proc = run(cmd + targets[i:i + 400], root)
+            if proc.returncode not in (0, 1) or not out.read_text().strip():
+                raise RuntimeError((proc.stderr or proc.stdout).strip()[-400:])
+            data = json.loads(out.read_text())
+            out.unlink()
+            results += data.get("results", [])
+            errors += [e for e in data.get("errors", []) if e.get("level") == "error"]
+            scanned += len(data.get("paths", {}).get("scanned", []))
+        if scanned == 0 and any(True for _ in iter_files(root, CODE_SUFFIXES)):
+            raise RuntimeError("Semgrep scanned 0 files although the project has code")
+        findings, seen = [], set()
+        for r in results:
+            key = (r["check_id"], r["path"], r["start"]["line"] // 10)
+            if key in seen:  # one report per rule per small block of code
+                continue
+            seen.add(key)
+            meta = r["extra"].get("metadata", {})
+            sev = meta.get("tforge-severity") or r["extra"].get("severity", "WARNING")
+            findings.append(Finding(
+                rule_id=r["check_id"].split(".")[-1],
+                severity=Severity.parse(sev),
+                title=r["extra"]["message"].split("\n")[0],
+                file=rel(root, r["path"]), line=r["start"]["line"], tool="semgrep",
+                evidence=r["extra"].get("lines", "").strip()[:300],
+                why=meta.get("why", ""), fix=meta.get("fix", ""),
+                category=meta.get("category", "security"),
+                references=meta.get("references", []),
+            ))
+        detail = f"{scanned} files scanned" + (f"; {len(errors)} could not be parsed" if errors else "")
+        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+
+
+class BanditScanner(Scanner):
+    name = "bandit"
+    covers = "Python security issues (unsafe calls, weak crypto, shell injection)"
+    tool = "bandit"
+
+    def applies(self, root: Path) -> bool:
+        return any(True for _ in iter_files(root, (".py",)))
+
+    def scan(self, root: Path) -> ScannerResult:
+        excludes = ",".join(f"./{d}" for d in EXCLUDED_DIRS) + ",./tests,./test"
+        proc = run([find_tool("bandit"), "-r", ".", "-f", "json", "-q", "-x", excludes], root)
+        if not proc.stdout.strip():
+            raise RuntimeError(proc.stderr.strip()[-300:])
+        data = json.loads(proc.stdout)
+        findings = []
+        for r in data.get("results", []):
+            sev = Severity.parse(r["issue_severity"])
+            if r["issue_confidence"] == "LOW" and sev > Severity.LOW:
+                sev = Severity(sev - 1)  # low-confidence guesses don't get to block on their own
+            findings.append(Finding(
+                rule_id=f"BANDIT-{r['test_id']}", severity=sev, title=r["issue_text"],
+                file=rel(root, r["filename"]), line=r["line_number"], tool="bandit",
+                evidence=r.get("code", "").strip()[:300],
+                why=f"CWE-{r['issue_cwe']['id']}" if r.get("issue_cwe") else "",
+                references=[r.get("more_info", "")],
+            ))
+        return ScannerResult(self.name, self.covers, Status.RAN, "", findings)

@@ -1,0 +1,112 @@
+"""Every planted flaw in the fixture must be caught, and the gate must never pass on missing coverage."""
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from code_reviewer import report
+from code_reviewer.cli import execute, main
+from code_reviewer.models import ScannerResult, Severity, Status
+from code_reviewer.scanners.base import Scanner
+
+FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
+
+PLANTED = {
+    "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
+    "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
+    "TF-SILENT-EXCEPT", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
+    "DEP-UNPINNED", "DEP-VULN-requests",
+}
+
+
+@pytest.fixture(scope="module")
+def fixture_review():
+    review, _ = execute(FIXTURE, "fixture", [])
+    return review
+
+
+def test_every_planted_flaw_is_found(fixture_review):
+    found = {f.rule_id for f in fixture_review.findings}
+    assert PLANTED - found == set(), f"missed: {PLANTED - found}"
+
+
+def test_secrets_are_blockers_and_masked(fixture_review):
+    secrets = [f for f in fixture_review.findings if f.category == "secrets" and f.rule_id.startswith("SECRET-")]
+    assert len(secrets) >= 2
+    assert all(f.severity == Severity.BLOCKER for f in secrets)
+    assert not any("Sup3rS3cretPassw0rd" in f.evidence for f in secrets)
+
+
+def test_fixture_fails_the_gate(fixture_review):
+    passed, _ = report.gate(fixture_review, Severity.HIGH)
+    assert not passed
+
+
+def test_no_duplicate_findings(fixture_review):
+    keys = [(f.rule_id, f.file, f.line) for f in fixture_review.findings]
+    assert len(keys) == len(set(keys))
+
+
+def test_clean_project_passes(tmp_path):
+    (tmp_path / ".gitignore").write_text(".env\n")
+    (tmp_path / "app.py").write_text("def add(a, b):\n    return a + b\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_app.py").write_text("from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n")
+    review, _ = execute(tmp_path, "clean", [])
+    passed, reasons = report.gate(review, Severity.HIGH)
+    assert passed, reasons
+
+
+def test_crashed_scanner_fails_the_gate(tmp_path, monkeypatch):
+    class Boom(Scanner):
+        name, covers = "boom", "test"
+        def scan(self, root):
+            raise RuntimeError("tool crashed")
+    r = Boom().execute(tmp_path)
+    assert r.status == Status.FAILED
+    from code_reviewer.models import Review
+    review = Review("x", "y", "z", [r, ScannerResult("secrets", "", Status.RAN), ScannerResult("semgrep", "", Status.RAN)])
+    passed, reasons = report.gate(review, Severity.HIGH)
+    assert not passed and "boom" in reasons[0]
+
+
+def test_required_scanner_missing_fails_the_gate():
+    from code_reviewer.models import Review
+    review = Review("x", "y", "z", [ScannerResult("secrets", "", Status.NOT_RUN, "not installed"),
+                                     ScannerResult("semgrep", "", Status.RAN)])
+    assert not report.gate(review, Severity.HIGH)[0]
+
+
+def test_baseline_accepts_only_valid_unexpired_entries(tmp_path):
+    (tmp_path / "app.py").write_text("import requests\nrequests.get('https://x', verify=False, timeout=3)\n")
+    first, _ = execute(tmp_path, "t", [])
+    target = next(f for f in first.findings if f.rule_id == "TF-REQUESTS-VERIFY-FALSE")
+    future = (date.today() + timedelta(days=30)).isoformat()
+    past = (date.today() - timedelta(days=1)).isoformat()
+    (tmp_path / ".code-reviewer-baseline.json").write_text(json.dumps({"accepted": [
+        {"fingerprint": target.fingerprint, "rule_id": target.rule_id, "reason": "test CA only",
+         "owner": "Shaun", "expires": future},
+        {"fingerprint": "deadbeef", "rule_id": "X", "reason": "r", "owner": "o", "expires": past},
+        {"fingerprint": "cafe", "rule_id": "Y"},
+    ]}))
+    second, notes = execute(tmp_path, "t", [])
+    assert target.fingerprint not in {f.fingerprint for f in second.findings}
+    assert len(second.accepted) == 1
+    assert any("expired" in n for n in notes) and any("missing" in n for n in notes)
+
+
+def test_policy_checks_are_not_checked_without_tforge_policies(tmp_path):
+    (tmp_path / "tforge").mkdir()
+    rows = report.policy_status(tmp_path)
+    assert rows[0][1] == Status.NOT_CHECKED
+
+
+def test_cli_writes_all_reports_and_exit_code(tmp_path):
+    code = main(["scan", str(FIXTURE), "--out", str(tmp_path)])
+    assert code == 1
+    for ext in ("md", "html", "json", "sarif"):
+        assert (tmp_path / f"report.{ext}").stat().st_size > 0
+    sarif = json.loads((tmp_path / "report.sarif").read_text())
+    assert sarif["runs"][0]["results"]

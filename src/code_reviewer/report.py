@@ -1,0 +1,200 @@
+"""Report writers: Markdown (the manager's layout), HTML, JSON and SARIF."""
+
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+
+from . import __version__
+from .models import Finding, Review, Severity, Status
+
+# Scanners the review cannot pass without: no coverage means no verdict.
+REQUIRED_SCANNERS = {"secrets", "semgrep"}
+
+
+def gate(review: Review, fail_at: Severity) -> tuple[bool, list[str]]:
+    reasons = []
+    blocking = [f for f in review.findings if f.severity >= fail_at]
+    if blocking:
+        reasons.append(f"{len(blocking)} open finding(s) at {fail_at.name} or above")
+    for r in review.results:
+        if r.status == Status.FAILED:
+            reasons.append(f"scanner `{r.name}` failed: {r.detail}")
+        if r.name in REQUIRED_SCANNERS and r.status != Status.RAN:
+            reasons.append(f"required scanner `{r.name}` did not run: {r.detail}")
+    return not reasons, reasons
+
+
+def policy_status(policies_dir: Path | None) -> list[tuple[str, str, str]]:
+    rows = []
+    def has(sub: str) -> list[Path]:
+        d = policies_dir / sub if policies_dir else None
+        return sorted(p for p in d.iterdir() if p.is_file() and not p.name.startswith(".")) if d and d.exists() else []
+    tforge = has("tforge")
+    rows.append(("TForge internal policies (AI, privacy, infosec, acceptable use)",
+                 Status.RAN if tforge else Status.NOT_CHECKED,
+                 ", ".join(p.name for p in tforge) if tforge else "No TForge policy supplied yet: policy checks are not run and not counted as passed."))
+    laws = [p.name for p in has("laws")]
+    rows.append(("POPIA and EU AI Act technical controls", Status.NOT_CHECKED,
+                 f"Source texts on file ({', '.join(laws) or 'none'}); rule pack arrives in phase 2."))
+    rows.append(("ISO/IEC 42001 clause-level checks", Status.NOT_CHECKED,
+                 "Official standard not purchased; only the NIST crosswalk and an unofficial guide are on file."))
+    return rows
+
+
+def _sev_counts(findings: list[Finding]) -> str:
+    return " · ".join(f"{s.name} {sum(f.severity == s for f in findings)}" for s in sorted(Severity, reverse=True))
+
+
+def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, baseline_notes: list[str]) -> str:
+    passed, reasons = gate(review, fail_at)
+    fs = review.findings
+    out = [
+        f"# Code review: {review.target}",
+        "",
+        f"**Commit:** {review.commit} · **Run:** {review.started} · **code-reviewer** {__version__} · "
+        f"**Gate:** fails at {fail_at.name} or above",
+        "",
+        "## 1. Verdict",
+        "",
+        f"**{'PASS' if passed else 'FAIL'}.** {_sev_counts(fs)}"
+        + (f" · {len(review.accepted)} accepted exception(s)" if review.accepted else ""),
+        "",
+    ]
+    out += [f"- {r}" for r in reasons]
+    out += ["", "### Fix order", ""]
+    top = [f for f in fs if f.severity >= Severity.HIGH][:10]
+    if top:
+        out += ["| # | Severity | Finding | Where |", "|---|---|---|---|"]
+        for i, f in enumerate(top, 1):
+            out.append(f"| {i} | {f.severity.name} | {f.title} | `{_where(f)}` |")
+    else:
+        out.append("Nothing at HIGH or above.")
+
+    out += ["", "## 2. Findings", ""]
+    n = 0
+    for sev in sorted(Severity, reverse=True):
+        group = [f for f in fs if f.severity == sev]
+        if not group:
+            continue
+        for f in group:
+            n += 1
+            out += [f"### 2.{n} [{sev.name}] {f.title}", "", f"`{_where(f)}` · {f.tool} · `{f.rule_id}` · {f.category}", ""]
+            if f.evidence:
+                out += ["```", f.evidence, "```", ""]
+            if f.why:
+                out += [f"**What it means.** {f.why}", ""]
+            if f.fix:
+                out += [f"**Fix.** {f.fix}", ""]
+    if not fs:
+        out.append("No open findings.")
+
+    out += ["", "## 3. What was checked", "", "| Check | Covers | Status | Notes |", "|---|---|---|---|"]
+    for r in review.results:
+        out.append(f"| {r.name} | {r.covers} | **{r.status}** | {r.detail or f'{len(r.findings)} finding(s)'} |")
+
+    out += ["", "## 4. Policies and regulations", "", "| Area | Status | Notes |", "|---|---|---|"]
+    for area, st, note in policy_status(policies_dir):
+        out.append(f"| {area} | **{st}** | {note} |")
+
+    if review.accepted or baseline_notes:
+        out += ["", "## 5. Accepted exceptions and exclusions", ""]
+        for f, e in review.accepted:
+            out.append(f"- [{f.severity.name}] {f.title} (`{_where(f)}`): {e['reason']} Owner: {e['owner']}, expires {e['expires']}.")
+        out += [f"- {p}" for p in baseline_notes]
+
+    out += [
+        "", "## What this review did not do", "",
+        "- It read the code only. It did not test any live system.",
+        "- A pass is not ISO 42001 certification or proof of POPIA compliance. Policies, risk assessments "
+        "and contracts still need people.",
+        "- Scanners marked NOT RUN or NOT CHECKED gave no assurance at all.",
+        "",
+    ]
+    return "\n".join(out)
+
+
+def _where(f: Finding) -> str:
+    return f"{f.file}:{f.line}" if f.line else f.file
+
+
+def to_json(review: Review, fail_at: Severity) -> str:
+    passed, reasons = gate(review, fail_at)
+    return json.dumps({
+        "tool": "code-reviewer", "version": __version__, "target": review.target, "commit": review.commit,
+        "started": review.started, "passed": passed, "gate_reasons": reasons, "fail_at": fail_at.name,
+        "scanners": [{"name": r.name, "status": r.status, "detail": r.detail, "findings": len(r.findings)}
+                     for r in review.results],
+        "findings": [f.to_dict() for f in review.findings],
+        "accepted": [{**f.to_dict(), "exception": e} for f, e in review.accepted],
+    }, indent=2)
+
+
+def to_sarif(review: Review) -> str:
+    level = {Severity.BLOCKER: "error", Severity.HIGH: "error", Severity.MED: "warning", Severity.LOW: "note"}
+    rules = {f.rule_id: f for f in review.findings}
+    return json.dumps({
+        "version": "2.1.0",
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "runs": [{
+            "tool": {"driver": {"name": "code-reviewer", "version": __version__, "rules": [
+                {"id": rid, "shortDescription": {"text": f.title[:200]},
+                 "help": {"text": f"{f.why}\n\nFix: {f.fix}".strip()}} for rid, f in rules.items()]}},
+            "results": [{
+                "ruleId": f.rule_id, "level": level[f.severity],
+                "message": {"text": f"[{f.severity.name}] {f.title}"},
+                "partialFingerprints": {"codeReviewer/v1": f.fingerprint},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": f.file},
+                    **({"region": {"startLine": f.line}} if f.line else {})}}],
+            } for f in review.findings],
+        }],
+    }, indent=2)
+
+
+def to_html(md: str, title: str) -> str:
+    """Small Markdown-to-HTML step so the report needs no extra dependency."""
+    lines, body, in_code, in_table, in_list = md.splitlines(), [], False, False, False
+    def inline(s: str) -> str:
+        import re
+        s = html.escape(s)
+        s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+        return re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    for line in lines:
+        if line.startswith("```"):
+            body.append("</pre>" if in_code else "<pre>")
+            in_code = not in_code
+            continue
+        if in_code:
+            body.append(html.escape(line))
+            continue
+        if in_table and not line.startswith("|"):
+            body.append("</table>"); in_table = False
+        if in_list and not line.startswith("- "):
+            body.append("</ul>"); in_list = False
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if set("".join(cells)) <= set("-"):
+                continue
+            tag = "th" if not in_table else "td"
+            if not in_table:
+                body.append("<table>"); in_table = True
+            body.append("<tr>" + "".join(f"<{tag}>{inline(c)}</{tag}>" for c in cells) + "</tr>")
+        elif line.startswith("#"):
+            lvl = len(line) - len(line.lstrip("#"))
+            body.append(f"<h{lvl}>{inline(line[lvl:].strip())}</h{lvl}>")
+        elif line.startswith("- "):
+            if not in_list:
+                body.append("<ul>"); in_list = True
+            body.append(f"<li>{inline(line[2:])}</li>")
+        elif line.strip():
+            body.append(f"<p>{inline(line)}</p>")
+    if in_table: body.append("</table>")
+    if in_list: body.append("</ul>")
+    css = ("body{font:15px/1.5 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 16px;color:#1d1d1f;background:#fff}"
+           "table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}"
+           "th{background:#f3f3f3}pre{background:#f6f6f6;padding:10px;overflow-x:auto}code{background:#f0f0f0;padding:0 3px}"
+           "@media (prefers-color-scheme:dark){body{background:#151515;color:#e6e6e6}th{background:#262626}pre,code{background:#222}td,th{border-color:#444}}")
+    return (f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>{html.escape(title)}</title><style>{css}</style></head><body>{''.join(body)}</body></html>")
