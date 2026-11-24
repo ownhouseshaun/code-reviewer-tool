@@ -84,7 +84,7 @@ def redact(text: str) -> tuple[str, dict[str, int]]:
 
     def ip_repl(m: re.Match) -> str:
         parts = [int(p) for p in m.group().split(".")]
-        if any(p > 255 for p in parts) or m.group() in ("127.0.0.1", "0.0.0.0"):
+        if any(p > 255 for p in parts) or parts in ([127, 0, 0, 1], [0, 0, 0, 0]):
             return m.group()
         counts["IP"] = counts.get("IP", 0) + 1
         return "[REDACTED:IP]"

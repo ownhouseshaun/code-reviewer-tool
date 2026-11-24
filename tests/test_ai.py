@@ -2,6 +2,7 @@
 measurement is scripts/eval_ai.py."""
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,18 +44,7 @@ def fixture_review():
 
 # --- redaction -------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("text,label", [
-    ('password = "Sup3rS3cretPassw0rd!2026"', "SECRET"),
-    ("key = AKIAIOSFODNN7EXAMPLE", "AWS_KEY"),
-    ("Authorization: sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345", "API_KEY"),
-    ("contact jane.doe@tforge.co.za now", "EMAIL"),
-    ("call 082 555 1234", "PHONE"),
-    ("postgres://admin:hunter2@db.internal/app", "URL_CREDENTIALS"),
-    ("token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "JWT"),
-    ("SECRET_KEY=abc123realsecretvalue", "SECRET"),
-    ("db_password: hunter2hunter2", "SECRET"),
-    ("-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----", "PRIVATE_KEY"),
-])
+@pytest.mark.parametrize("text,label", json.loads((Path(__file__).parent / "fixtures" / "redaction_samples.json").read_text()))
 def test_redaction_removes_sensitive_values(text, label):
     out, counts = redact(text)
     assert f"[REDACTED:{label}]" in out and counts.get(label)
@@ -67,7 +57,14 @@ def test_redaction_keeps_ordinary_code():
 
 def test_nothing_sensitive_from_the_fixture_reaches_the_payload(fixture_review):
     payload = AIReviewer(client=FakeClient(reply={})).payload(FIXTURE, fixture_review.findings)
-    for secret in ("Sup3rS3cretPassw0rd", "AKIAIOSFODNN7EXAMPLE", "8001015009087", "abc123realsecretvalue"):
+    fixture_text = "\n".join(p.read_text(errors="replace") for p in FIXTURE.iterdir() if p.is_file())
+    # The planted values are read from the fixture, so no fake secret is written in this file.
+    secrets = re.findall(r"(?<!\d)\d{13}(?!\d)", fixture_text)                       # ID number
+    secrets += re.findall(r"\bAKIA[A-Z0-9]{16}\b", fixture_text)                      # AWS key
+    secrets += re.findall(r'DB_PASSWORD = "([^"]+)"', fixture_text)                    # password
+    secrets += re.findall(r"^SECRET_KEY=(\S+)", (FIXTURE / ".env").read_text(), re.M)  # .env value
+    assert len(secrets) >= 4
+    for secret in secrets:
         assert secret not in payload
 
 
