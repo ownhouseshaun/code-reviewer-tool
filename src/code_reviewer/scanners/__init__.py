@@ -1,3 +1,4 @@
+from .dataflows import DataFlowScanner
 from .deps import NpmAuditScanner, PipAuditScanner, TrivyScanner
 from .hygiene import HygieneScanner
 from .secrets import SecretsScanner
@@ -13,4 +14,5 @@ def default_scanners(extra_semgrep: list[str] | None = None):
         NpmAuditScanner(),
         TrivyScanner(),
         HygieneScanner(),
+        DataFlowScanner(),
     ]

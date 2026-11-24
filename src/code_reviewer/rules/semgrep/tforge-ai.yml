@@ -1,0 +1,106 @@
+# AI-specific risks (OWASP Top 10 for LLM Applications). metadata.regulations links findings to the
+# compliance summary; clause titles were checked against the source texts in policies/.
+rules:
+  - id: TF-AI-PROMPT-INJECTION
+    languages: [python]
+    severity: ERROR
+    message: User input is written into the system prompt
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.json
+          - pattern: request.form
+          - pattern: request.args
+          - pattern: request.get_json(...)
+          - pattern: st.text_input(...)
+          - pattern: st.text_area(...)
+          - pattern: st.chat_input(...)
+          - pattern: input(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{"role": "system", "content": $S}'
+              - pattern: $C.messages.create(..., system=$S, ...)
+          - focus-metavariable: $S
+    metadata:
+      tforge-severity: HIGH
+      category: ai-risk
+      owasp-llm: LLM01 Prompt Injection
+      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      why: The system prompt carries the model's instructions. A user who controls part of it can override them, for example to reveal data or skip safety rules.
+      fix: Keep the system prompt fixed. Put user text only in a user message, clearly delimited, and treat the reply as untrusted.
+
+  - id: TF-AI-PROMPT-INJECTION-JS
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is written into the system prompt
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.body
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{role: "system", content: $S}'
+              - pattern: '{role: ''system'', content: $S}'
+              - pattern: '$C.messages.create({..., system: $S, ...})'
+          - focus-metavariable: $S
+    metadata:
+      tforge-severity: HIGH
+      category: ai-risk
+      owasp-llm: LLM01 Prompt Injection
+      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      why: A caller who controls part of the system prompt can override the model's instructions.
+      fix: Keep the system prompt fixed; pass request text only as a user message and treat the reply as untrusted.
+
+  - id: TF-AI-OUTPUT-EXECUTED
+    languages: [python]
+    severity: ERROR
+    message: AI model output is executed or used as code, SQL or a shell command
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.messages.create(...)
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.responses.create(...)
+          - pattern: $C.generate_content(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: subprocess.$F(...)
+          - pattern: os.system(...)
+          - pattern: $CUR.execute(...)
+    metadata:
+      tforge-severity: BLOCKER
+      category: ai-risk
+      owasp-llm: LLM05 Improper Output Handling
+      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      why: Model output can be steered by prompt injection. Running it gives whoever controls the input control of the server or database.
+      fix: Never execute model output. Parse it into a fixed structure, validate every field, and map it to allowed actions.
+
+  - id: TF-AI-OUTPUT-AS-HTML
+    languages: [python]
+    severity: WARNING
+    message: AI model output rendered as raw HTML
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.messages.create(...)
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.responses.create(...)
+    pattern-sanitizers:
+      - pattern: html.escape(...)
+    pattern-sinks:
+      - pattern: st.markdown(..., unsafe_allow_html=True)
+      - pattern: st.html(...)
+      - pattern: Markup(...)
+    metadata:
+      tforge-severity: HIGH
+      category: ai-risk
+      owasp-llm: LLM05 Improper Output Handling
+      regulations: [EUAI-15, POPIA-19]
+      why: A prompt-injected reply can carry script that runs in the user's browser.
+      fix: Escape model output with html.escape() before rendering it as HTML.

@@ -21,6 +21,9 @@ PLANTED = {
     "TF-JS-EVAL", "TF-JS-RAW-HTML", "TF-JS-SHELL-EXEC", "TF-JS-SQL-STRING-BUILD", "TF-JS-CORS-ANY-ORIGIN",
     "TF-JS-TOKEN-IN-LOCALSTORAGE", "TF-JS-INSECURE-RANDOM-TOKEN", "TF-JS-JWT-HARDCODED-SECRET", "TF-JS-TLS-OFF",
     "DEP-NO-LOCKFILE",
+    "TF-AI-PROMPT-INJECTION", "TF-AI-PROMPT-INJECTION-JS", "TF-AI-OUTPUT-EXECUTED", "TF-AI-OUTPUT-AS-HTML",
+    "TF-PII-IN-LOGS", "TF-PII-IN-LOGS-JS", "PII-SA-ID-NUMBER", "DATA-AI-BROKER", "TF-JS-ROUTE-NO-AUTH", "TF-TELEMETRY-SDK",
+    "DATA-MULTIPLE-AI-PROVIDERS",
 }
 
 
@@ -147,3 +150,36 @@ def test_safe_sql_patterns_are_not_flagged(fixture_review):
 def test_semgrep_findings_carry_real_code_as_evidence(fixture_review):
     sg = [f for f in fixture_review.findings if f.tool == "semgrep"]
     assert sg and all(f.evidence and "requires login" not in f.evidence for f in sg)
+
+
+def test_data_destinations_inventory(fixture_review):
+    inv = {d["service"] for r in fixture_review.results for d in r.inventory}
+    assert {"Anthropic", "OpenAI", "OpenRouter (AI broker)", "Analytics"} <= inv
+
+
+def test_report_has_compliance_and_checklist(fixture_review):
+    md = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "## 5. Compliance summary" in md and "POPIA s19" in md
+    assert "Checks a code review cannot do" in md and "- [ ] **POPIA s72:**" in md
+    assert "## 4. Where data goes" in md
+
+
+def _with_check_digit(first12: str) -> str:
+    """Builds a checksum-valid test number at run time, so no valid ID is ever written in this repo."""
+    from code_reviewer.scanners.hygiene import _luhn
+    return next(first12 + str(d) for d in range(10) if _luhn(first12 + str(d)))
+
+
+def test_sa_id_rule_ignores_numbers_that_fail_the_checksum(tmp_path):
+    valid = _with_check_digit("900101580008")
+    invalid = valid[:-1] + str((int(valid[-1]) + 1) % 10)
+    (tmp_path / "a.ts").write_text(f"const fake = '{invalid}';\nconst real = '{valid}';\n")
+    review, _ = execute(tmp_path, "t", [])
+    ids = [f for f in review.findings if f.rule_id == "PII-SA-ID-NUMBER"]
+    assert [f.line for f in ids] == [2] and valid not in ids[0].evidence
+
+
+def test_public_routes_are_not_flagged_as_missing_auth(fixture_review):
+    src = (FIXTURE / "server.js").read_text().splitlines()
+    health = next(i for i, l in enumerate(src, 1) if '"/health"' in l)
+    assert all(f.line != health for f in fixture_review.findings if f.rule_id == "TF-JS-ROUTE-NO-AUTH")

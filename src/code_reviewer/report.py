@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .models import Finding, Review, Severity, Status
+from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
 
 # Bump when report.json changes shape in a way readers must notice.
 SCHEMA_VERSION = 1
@@ -39,8 +40,9 @@ def policy_status(policies_dir: Path | None) -> list[tuple[str, str, str]]:
                  Status.RAN if tforge else Status.NOT_CHECKED,
                  ", ".join(p.name for p in tforge) if tforge else "No TForge policy supplied yet: policy checks are not run and not counted as passed."))
     laws = [p.name for p in has("laws")]
-    rows.append(("POPIA and EU AI Act technical controls", Status.NOT_CHECKED,
-                 f"Source texts on file ({', '.join(laws) or 'none'}); rule pack arrives in phase 2."))
+    rows.append(("POPIA and EU AI Act technical controls", Status.RAN if laws else Status.NOT_CHECKED,
+                 f"Checked by the privacy, AI and data-flow rules against: {', '.join(laws)}" if laws
+                 else "Source texts not on file."))
     rows.append(("ISO/IEC 42001 clause-level checks", Status.NOT_CHECKED,
                  "Official standard not purchased; only the NIST crosswalk and an unofficial guide are on file."))
     return rows
@@ -83,7 +85,9 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
             continue
         for f in group:
             n += 1
-            out += [f"### 2.{n} [{sev.name}] {f.title}", "", f"`{_where(f)}` · {f.tool} · `{f.rule_id}` · {f.category}", ""]
+            regs = ", ".join(CLAUSES[c][0] for c in clauses_for(f) if c in CLAUSES)
+            out += [f"### 2.{n} [{sev.name}] {f.title}", "",
+                    f"`{_where(f)}` · {f.tool} · `{f.rule_id}` · {f.category}" + (f" · {regs}" if regs else ""), ""]
             if f.evidence:
                 out += ["```", f.evidence, "```", ""]
             if f.why:
@@ -97,12 +101,44 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     for r in review.results:
         out.append(f"| {r.name} | {r.covers} | **{r.status}** | {r.detail or f'{len(r.findings)} finding(s)'} |")
 
-    out += ["", "## 4. Policies and regulations", "", "| Area | Status | Notes |", "|---|---|---|"]
+    inventory = [d for r in review.results for d in r.inventory]
+    out += ["", "## 4. Where data goes", ""]
+    if inventory:
+        out += ["Every outside service the code talks to. Each needs a contract (POPIA s21) and, if outside "
+                "South Africa, a transfer basis (s72).", "",
+                "| Service | Kind | Found as | Files |", "|---|---|---|---|"]
+        for d in inventory:
+            out.append(f"| {d['service']} | {d['kind']} | {', '.join(d['evidence'])} | {', '.join(d['files'])} |")
+    else:
+        out.append("No outside services found in the code.")
+
+    out += ["", "## 5. Compliance summary", "",
+            "Automated checks only. \"No issues found\" means these checks found nothing, not that the "
+            "clause is met. Clauses marked * are cited from the NIST crosswalk (FDIS draft numbering).", "",
+            "| Clause | Title | Result |", "|---|---|---|"]
+    hits: dict[str, list[Finding]] = {}
+    for f in fs:
+        for c in clauses_for(f):
+            hits.setdefault(c, []).append(f)
+    for code, (label, title) in CLAUSES.items():
+        found = hits.get(code, [])
+        if found:
+            worst = max(f.severity for f in found)
+            res = f"**{len(found)} finding(s)**, worst {worst.name}"
+        else:
+            res = "No issues found by automated checks"
+        out.append(f"| {label} | {title} | {res} |")
+
+    out += ["", "### Checks a code review cannot do", "",
+            "These need people and documents. They are listed on every report.", ""]
+    out += [f"- [ ] **{ref}:** {text}" for ref, text in ORGANISATIONAL]
+
+    out += ["", "## 6. Policies", "", "| Area | Status | Notes |", "|---|---|---|"]
     for area, st, note in policy_status(policies_dir):
         out.append(f"| {area} | **{st}** | {note} |")
 
     if review.accepted or baseline_notes:
-        out += ["", "## 5. Accepted exceptions and exclusions", ""]
+        out += ["", "## 7. Accepted exceptions and exclusions", ""]
         for f, e in review.accepted:
             out.append(f"- [{f.severity.name}] {f.title} (`{_where(f)}`): {e['reason']} Owner: {e['owner']}, expires {e['expires']}.")
         out += [f"- {p}" for p in baseline_notes]
@@ -129,7 +165,8 @@ def to_json(review: Review, fail_at: Severity) -> str:
         "started": review.started, "passed": passed, "gate_reasons": reasons, "fail_at": fail_at.name,
         "scanners": [{"name": r.name, "status": r.status, "detail": r.detail, "findings": len(r.findings)}
                      for r in review.results],
-        "findings": [f.to_dict() for f in review.findings],
+        "findings": [{**f.to_dict(), "clauses": clauses_for(f)} for f in review.findings],
+        "data_destinations": [d for r in review.results for d in r.inventory],
         "accepted": [{**f.to_dict(), "exception": e} for f, e in review.accepted],
     }, indent=2)
 
@@ -190,7 +227,10 @@ def to_html(md: str, title: str) -> str:
         elif line.startswith("- "):
             if not in_list:
                 body.append("<ul>"); in_list = True
-            body.append(f"<li>{inline(line[2:])}</li>")
+            if line.startswith("- [ ] "):
+                body.append(f"<li>&#9744; {inline(line[6:])}</li>")
+            else:
+                body.append(f"<li>{inline(line[2:])}</li>")
         elif line.strip():
             body.append(f"<p>{inline(line)}</p>")
     if in_table: body.append("</table>")

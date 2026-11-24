@@ -42,6 +42,7 @@ class Finding:
     fix: str = ""
     category: str = "security"
     references: list[str] = field(default_factory=list)
+    regulations: list[str] = field(default_factory=list)
 
     @property
     def fingerprint(self) -> str:
@@ -70,6 +71,7 @@ class ScannerResult:
     status: str
     detail: str = ""
     findings: list[Finding] = field(default_factory=list)
+    inventory: list[dict] = field(default_factory=list)
 
 
 @dataclass

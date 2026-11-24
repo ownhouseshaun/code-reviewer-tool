@@ -147,3 +147,26 @@ rules:
       category: transport
       why: Anyone on the network path can impersonate the server and read or change traffic.
       fix: Remove it; trust the internal CA explicitly if needed.
+
+  - id: TF-JS-ROUTE-NO-AUTH
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Sensitive route has no login check
+    patterns:
+      - pattern-either:
+          - pattern: $APP.$M($PATH, async ($REQ, $RES) => {...})
+          - pattern: $APP.$M($PATH, ($REQ, $RES) => {...})
+          - pattern: $APP.$M($PATH, async function ($REQ, $RES) {...})
+          - pattern: $APP.$M($PATH, function ($REQ, $RES) {...})
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(get|post|put|patch|delete|all)$
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: (?i)^['"`]/(api/)?(db|database|sql|query|admin|users?|config|settings|secrets?|keys?|export|backup|debug|internal)(/|['"`?])
+    metadata:
+      tforge-severity: BLOCKER
+      category: authorization
+      regulations: [POPIA-19, EUAI-15]
+      why: The handler is passed straight to the router with no authentication middleware, so anyone who can reach the server can call it.
+      fix: Add the auth middleware to the route (app.post(path, requireAdmin, handler)) or apply it to the whole router.

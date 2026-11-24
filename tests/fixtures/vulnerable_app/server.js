@@ -35,3 +35,16 @@ function login(t) {
 }
 
 const agent = { rejectUnauthorized: false };
+
+app.post("/chat", (req, res) => {
+  const messages = [{ role: "system", content: req.body.persona }];
+  console.log("login for", req.body.email, email);
+  return anthropic.messages.create({ model: "claude-opus-5", max_tokens: 100, messages });
+});
+
+posthog.init("phc_test", { api_host: "https://eu.posthog.com" });
+
+app.post("/db/query", async (req, res) => {
+  res.json(await pool.query(req.body.sql));
+});
+app.get("/health", (req, res) => res.json({ ok: true })); // public on purpose: must NOT be flagged

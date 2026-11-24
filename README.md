@@ -4,7 +4,7 @@ One command that reviews any TForge project for security holes, leaked secrets, 
 data protection and AI-governance gaps, and gives a **PASS** or **FAIL**. The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
-Status: **phase 1** (core scanners, report, gate). Plan: *Code Review Reviewer: Research and Plan*.
+Status: **phase 2** (core scanners, report, gate, AI / privacy / data-flow rules, compliance summary). Plan: *Code Review Reviewer: Research and Plan*.
 
 To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
@@ -45,7 +45,7 @@ docker run --rm -v "$PWD:/work:ro" -v "$PWD/review-output:/out" code-reviewer sc
 | Also fails if | a scanner crashes, or the secrets or Semgrep scan did not run |
 | Never counts as passed | checks marked NOT RUN or NOT CHECKED |
 
-## Checks in phase 1
+## Checks
 
 | Scanner | Finds | Needs |
 |---|---|---|
@@ -54,7 +54,14 @@ docker run --rm -v "$PWD:/work:ro" -v "$PWD/review-output:/out" code-reviewer sc
 | bandit | Python security issues | bandit |
 | pip-audit / npm-audit | Known vulnerabilities in dependencies; unpinned versions | pip-audit / npm |
 | trivy | Vulnerabilities in any language, Dockerfile and compose misconfiguration, restrictive licences | trivy |
-| project-hygiene | Committed `.env`, `.gitignore` gaps, no tests, huge files, containers running as root | nothing |
+| project-hygiene | Committed `.env`, `.gitignore` gaps, no tests, huge files, containers running as root, missing JS lock files, checksum-valid SA ID numbers | nothing |
+| data-flows | Every outside service the code sends data to (AI providers, brokers, databases, hosting, telemetry) | nothing |
+| AI rules | Prompt injection into system prompts, AI output executed or rendered as HTML (OWASP LLM01, LLM05) | semgrep |
+| privacy rules | Personal data or credentials in logs, telemetry SDKs | semgrep |
+
+Every report also has a **compliance summary** (findings mapped to POPIA, EU AI Act and ISO/IEC 42001 clauses,
+checked against the texts in `policies/`) and a list of **checks a code review cannot do**, so a PASS is never
+mistaken for compliance.
 
 ## Exceptions and exclusions
 

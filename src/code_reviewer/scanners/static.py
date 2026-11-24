@@ -9,6 +9,8 @@ from pathlib import Path
 from ..models import Finding, ScannerResult, Severity, Status
 from .base import EXCLUDED_DIRS, Scanner, find_tool, iter_files, rel, run
 
+BINARY_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".zip", ".gz", ".woff", ".woff2", ".ttf",
+                   ".mp3", ".mp4", ".webp", ".lockb", ".pyc", ".so", ".exe", ".bin", ".docx", ".xlsx"}
 CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".cs", ".rb", ".php")
 LANG_OF = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".ts": "typescript", ".tsx": "typescript",
            ".go": "go", ".java": "java", ".cs": "csharp", ".rb": "ruby", ".php": "php"}
@@ -40,7 +42,7 @@ class SemgrepScanner(Scanner):
     def scan(self, root: Path) -> ScannerResult:
         # Pass files explicitly. Scanning "." makes Semgrep silently skip untracked files and anything its
         # default ignore list calls a test folder, then report success on 0 files.
-        targets = [rel(root, p) for p in iter_files(root)]
+        targets = [rel(root, p) for p in iter_files(root) if p.suffix.lower() not in BINARY_SUFFIXES]
         if not targets:
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, "no files to scan")
         results, errors, scanned = [], [], 0
@@ -77,7 +79,8 @@ class SemgrepScanner(Scanner):
                 evidence=_snippet(root, r),
                 why=meta.get("why", ""), fix=meta.get("fix", ""),
                 category=meta.get("category", "security"),
-                references=meta.get("references", []),
+                references=meta.get("references", []) + ([meta["owasp-llm"]] if meta.get("owasp-llm") else []),
+                regulations=meta.get("regulations", []),
             ))
         detail = f"{scanned} files scanned" + (f"; {len(errors)} could not be parsed" if errors else "")
         # Say plainly which code had no rules at all: "RAN" must not suggest coverage that isn't there.

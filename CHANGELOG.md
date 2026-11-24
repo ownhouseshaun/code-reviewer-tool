@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (2026-11-24)
+- Phase 2: AI rules (prompt injection, model output executed or rendered as HTML), privacy rules (personal data
+  and credentials in logs, telemetry SDKs), data-flow inventory of every outside service, AI broker and
+  multiple-provider findings, checksum-checked SA ID number detection.
+- Report: "Where data goes", compliance summary mapped to POPIA / EU AI Act / ISO 42001 clauses (titles checked
+  against the source texts), and the organisational checklist.
+- New TF-JS-ROUTE-NO-AUTH: sensitive Express routes with no login middleware. Found on the AEGIS test run.
+- JS SQL rule now catches raw request SQL passed straight to query().
+- AI-provider line rule replaced by the inventory (cut AEGIS noise from 18 findings to 2).
+
 ## 0.2.0 (2026-11-24)
 - First real-project test (AEGIS) drove these fixes:
   - 9 JavaScript/TypeScript rules; report names languages that have no rules yet

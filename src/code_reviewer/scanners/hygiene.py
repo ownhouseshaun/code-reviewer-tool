@@ -10,6 +10,19 @@ from .base import Scanner, iter_files, rel
 
 CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".cs", ".rb", ".php")
 LARGE_FILE_LINES = 1500
+SA_ID = re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}[01][89]\d(?!\d)")
+NO_TEXT = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".lock",
+           ".lockb", ".svg", ".pyc", ".mp4", ".webp"}
+
+
+def _luhn(number: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(number)):
+        d = int(ch)
+        if i % 2:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+    return total % 10 == 0
 
 
 class HygieneScanner(Scanner):
@@ -60,6 +73,25 @@ class HygieneScanner(Scanner):
                     "HYG-LARGE-FILE", Severity.LOW, f"{n:,} lines in one file", rel(root, p), None, "built-in",
                     why="Very large files mix concerns and are hard to review properly.",
                     fix="Split data access, business logic and UI into separate modules.", category="quality"))
+
+        for p in files:
+            if p.suffix.lower() in NO_TEXT:
+                continue
+            try:
+                text = p.read_text(errors="strict")
+            except (OSError, UnicodeDecodeError):
+                continue
+            for n, line in enumerate(text.splitlines(), 1):
+                for m in SA_ID.finditer(line):
+                    if _luhn(m.group()):
+                        f.append(Finding(
+                            "PII-SA-ID-NUMBER", Severity.HIGH, "Valid South African ID number written in a file",
+                            rel(root, p), n, "built-in", evidence=m.group()[:6] + "*******",
+                            why="It passes the ID checksum, so it may identify a real person. In code or seed data it "
+                                "spreads to every copy of the repository.",
+                            fix="Replace it with a generated number that fails the checksum, or load real data only "
+                                "from the protected database.",
+                            category="privacy", regulations=["POPIA-19", "POPIA-10"]))
 
         locks = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "npm-shrinkwrap.json"}
         for pkg in (p for p in files if p.name == "package.json"):
