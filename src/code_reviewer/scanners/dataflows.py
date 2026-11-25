@@ -56,6 +56,10 @@ PY_IMPORT = re.compile(r"^\s*(?:import|from)\s+([a-zA-Z0-9_.]+)", re.M)
 JS_IMPORT = re.compile(r"""(?:from\s+|require\()\s*['"]([@a-zA-Z0-9_./-]+)['"]""")
 
 
+def _is_test(path: str) -> bool:
+    return bool(re.search(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$", path))
+
+
 def _is_internal(host: str) -> bool:
     if host.endswith((".local", ".internal", ".lan", ".corp")):
         return True
@@ -77,6 +81,9 @@ class DataFlowScanner(Scanner):
     name = "data-flows"
     covers = "Every outside service the code sends data to (URLs, SDKs, dependencies), for the processor register"
 
+    def __init__(self, profile=None):
+        self.profile = profile
+
     def scan(self, root: Path) -> ScannerResult:
         dest: dict[str, dict] = {}
 
@@ -87,8 +94,8 @@ class DataFlowScanner(Scanner):
 
         for p in iter_files(root, TEXT_SUFFIXES):
             r = rel(root, p)
-            if "/fixtures/" in f"/{r}" or p.name.endswith((".lock", "-lock.json")):
-                continue
+            if "/fixtures/" in f"/{r}" or p.name.endswith((".lock", "-lock.json")) or _is_test(r):
+                continue  # tests and fixtures don't send data in production
             try:
                 text = p.read_text(errors="replace")
             except OSError:
@@ -146,7 +153,82 @@ class DataFlowScanner(Scanner):
                     "provider receives it. That is an extra operator (POPIA s21) and an unknown transfer (s72).",
                 fix="Call the approved provider directly, or record the broker and its sub-processors in the register.",
                 category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO-B.10.3"]))
+        findings += profile_checks(self.profile, root, inventory)
         result = ScannerResult(self.name, self.covers, Status.RAN,
                                f"{len(inventory)} outside service(s) found", findings)
         result.inventory = inventory
         return result
+
+
+PROFILE_NAME = ".code-reviewer.yml"
+MODEL_ID = re.compile(r"""["'`]((?:[a-z-]+/)?(?:claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+|o[134](?:-mini|-pro)?|gemini-[a-z0-9.-]+|"""
+                      r"""llama[a-z0-9.-]*|mistral-[a-z0-9.-]+|mixtral-[a-z0-9.-]+|deepseek-[a-z0-9.-]+|"""
+                      r"""command-r[a-z0-9.-]*|grok-[a-z0-9.-]+|whisper-[a-z0-9.-]+))["'`]""", re.I)
+CODE_ONLY = (".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".go", ".java", ".cs", ".rb", ".php",
+             ".yaml", ".yml", ".json", ".toml")
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def _approved(service: str, approved: list[str]) -> bool:
+    n = _norm(service)
+    return any(_norm(a) and (_norm(a) in n or n in _norm(a)) for a in approved)
+
+
+def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
+    """Checks the project profile switches on: unapproved AI providers, services and models."""
+    if p is None or not p.present:
+        return []
+    out: list[Finding] = []
+    providers = p.approved_providers
+    for d in inventory:
+        if d["kind"] == "AI provider" and providers is not None and not _approved(d["service"], providers):
+            out.append(Finding(
+                "PROFILE-UNAPPROVED-AI-PROVIDER", Severity.HIGH,
+                f"AI provider not approved for this project: {d['service']}", d["files"][0], None, "built-in",
+                evidence=", ".join(d["evidence"]),
+                why=f"The project profile allows only {', '.join(providers) or 'no AI providers'}. Prompts sent here "
+                    "go to a company the project has not approved, without a checked contract or transfer basis.",
+                fix="Remove the call or route it to an approved provider; if it should be allowed, add it to "
+                    "ai.approved_providers in .code-reviewer.yml with the owner's sign-off.",
+                category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO-B.10.3"]))
+        elif d["kind"] not in ("AI provider", "Other external host") and p.approved_services is not None \
+                and not _approved(d["service"], p.approved_services):
+            out.append(Finding(
+                "PROFILE-UNAPPROVED-SERVICE", Severity.HIGH,
+                f"Outside service not approved for this project: {d['service']} ({d['kind']})",
+                d["files"][0], None, "built-in", evidence=", ".join(d["evidence"]),
+                why="Data sent to a service the project has not approved has no checked contract (POPIA s21) or "
+                    "transfer basis (s72).",
+                fix="Remove it, or add it to approved_services in .code-reviewer.yml once the contract is in place.",
+                category="data-egress", regulations=["POPIA-20", "POPIA-21", "POPIA-72"]))
+    models = p.approved_models
+    if models is not None:
+        seen: set[tuple[str, str]] = set()
+        for f in iter_files(root, CODE_ONLY):
+            r = rel(root, f)
+            if "/fixtures/" in f"/{r}" or _is_test(r) or f.name.endswith(("-lock.json", ".lock")) or f.name == PROFILE_NAME:
+                continue
+            try:
+                lines = f.read_text(errors="replace").splitlines()
+            except OSError:
+                continue
+            for n, line in enumerate(lines, 1):
+                for m in MODEL_ID.finditer(line):
+                    model = m.group(1)
+                    bare = model.split("/")[-1]
+                    if any(_norm(bare) == _norm(a) for a in models) or (r, bare) in seen:
+                        continue
+                    seen.add((r, bare))
+                    out.append(Finding(
+                        "PROFILE-UNAPPROVED-MODEL", Severity.HIGH,
+                        f"AI model not approved for this project: {model}", r, n, "built-in",
+                        evidence=line.strip()[:200],
+                        why=f"The project profile allows only {', '.join(models)}. Code that names another model "
+                            "can send prompts to it, often through a different provider.",
+                        fix="Use an approved model, or add this one to ai.approved_models with the owner's sign-off.",
+                        category="ai-provider", regulations=["ISO-B.10.3", "POPIA-21"]))
+    return out
+

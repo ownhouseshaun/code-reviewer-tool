@@ -44,6 +44,7 @@ class Finding:
     references: list[str] = field(default_factory=list)
     regulations: list[str] = field(default_factory=list)
     ai_note: dict | None = None  # Claude's verdict; advisory only, never changes the gate
+    context: str = ""            # numbered source lines around the finding, secrets redacted
 
     @property
     def fingerprint(self) -> str:
@@ -73,6 +74,8 @@ class ScannerResult:
     detail: str = ""
     findings: list[Finding] = field(default_factory=list)
     inventory: list[dict] = field(default_factory=list)
+    strengths: list[dict] = field(default_factory=list)      # what the project does well
+    improvements: list[dict] = field(default_factory=list)   # worth doing even when the review passes
 
 
 @dataclass

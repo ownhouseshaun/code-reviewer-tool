@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 (2026-11-25)
+- One command: `code-reviewer` in a project does everything (profile, checks, AI review, reports).
+- Two outputs: `review-summary` (plain English: result, must-fix, threats, what was checked, what works well,
+  improvements even if passed, what people must check, compliance, limits) and `review-technical` (code with
+  the line marked, fix, worked fix example in the project's language, AI fix code).
+- Project profile `.code-reviewer.yml`, created by questions on first run: approved AI providers, models and
+  services become HIGH findings when broken; sensitive routes must have login checks; regulations follow
+  the data and regions.
+- Project stages: `new` (fails from MED, nothing parked) and `existing` (fails from HIGH, known-issues draft).
+  BLOCKERs can never be parked.
+- Strengths and improvements: protective practices found, and ones worth adding even when the review passes.
+- Fixes found on the way: reports never repeat the secrets they found (Bandit put one in a title); report
+  folders are never re-scanned; test files in subfolders count as tests (AEGIS was wrongly reported as having
+  none); test files don't count as places data is sent; prose under a "secrets" key is not a secret.
+
 ## 0.4.0 (2026-11-24)
 - Phase 3: optional AI review (`--ai`, `--ai-dry-run`). Claude checks findings in context, explains them,
   suggests fixes and looks for missed issues in risky files. Redaction before sending; secret files never

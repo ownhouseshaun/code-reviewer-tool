@@ -36,3 +36,15 @@ Rules that depend on it reference its clause ID in `metadata.references`.
   against the fixture before and after.
 - Moving from GitHub to Bitbucket only changes `.github/workflows/ci.yml` (replace with
   `bitbucket-pipelines.yml`). Nothing else depends on GitHub.
+
+## Add a project-profile check
+
+Profile fields are read in `profile.py`. Checks that depend on them live in
+`scanners/dataflows.py` (`profile_checks`) or take the profile in their constructor
+(`default_scanners(..., profile)`). Document the field in `docs/profile.md` and add a test in
+`tests/test_profile.py`.
+
+## Outputs
+
+The plain summary is written by `summary.py` and must contain no code. The technical report is
+`report.py`; worked fix examples are in `fixes.py`, keyed by rule ID.

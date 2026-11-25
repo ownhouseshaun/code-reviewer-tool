@@ -17,9 +17,14 @@ EXCLUDED_DIRS = {
 }
 
 
+OUTPUT_MARKER = ".code-reviewer-output"
+
+
 def iter_files(root: Path, suffixes: tuple[str, ...] | None = None):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
+        # Skip dependency/build folders and any folder holding code-reviewer's own reports.
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS
+                       and not (Path(dirpath) / d / OUTPUT_MARKER).exists()]
         for name in filenames:
             p = Path(dirpath) / name
             if suffixes is None or p.suffix.lower() in suffixes or name in suffixes:

@@ -24,5 +24,6 @@ RUN trivy fs --download-db-only --quiet || true
 
 ENV CODE_REVIEWER_POLICIES=/opt/code-reviewer/policies
 WORKDIR /work
+# Run in the mounted project folder: docker run --rm -v "$PWD:/work" code-reviewer
 ENTRYPOINT ["code-reviewer"]
-CMD ["--help"]
+CMD ["."]

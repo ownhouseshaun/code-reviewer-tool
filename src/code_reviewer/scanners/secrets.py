@@ -117,6 +117,8 @@ def _false_positive(path: Path, item: dict, line: str) -> str:
         values = re.findall(r"[=:]\s*[\"']([^\"']*)[\"']", line)
         if values and all(len(v) < 8 or PLACEHOLDERS.match(v) for v in values):
             return f"placeholder value {values[0]!r}"
+        if values and all(len(v.split()) >= 4 for v in values):
+            return "the value is a sentence of text, not a credential"
     return ""
 
 

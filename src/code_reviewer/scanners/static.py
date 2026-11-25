@@ -35,9 +35,12 @@ class SemgrepScanner(Scanner):
     covers = "Insecure code patterns (injection, unsafe settings, TForge rules) in any language"
     tool = "semgrep"
 
-    def __init__(self, extra_configs: list[str] | None = None):
+    def __init__(self, extra_configs: list[str] | None = None, sensitive_routes: list[str] | None = None):
         # Registry packs (e.g. "p/default") need semgrep.dev; our own rules always work offline.
         self.configs = [str(RULES_DIR), *(extra_configs or [])]
+        self.extra_count = len(extra_configs or [])
+        if sensitive_routes:
+            self.configs.append(_route_rule(sensitive_routes))
 
     def scan(self, root: Path) -> ScannerResult:
         # Pass files explicitly. Scanning "." makes Semgrep silently skip untracked files and anything its
@@ -88,7 +91,7 @@ class SemgrepScanner(Scanner):
         for p in iter_files(root, CODE_SUFFIXES):
             counts[LANG_OF[p.suffix.lower()]] = counts.get(LANG_OF[p.suffix.lower()], 0) + 1
         uncovered = {l: n for l, n in counts.items() if l not in rule_languages()}
-        if uncovered and len(self.configs) == 1:
+        if uncovered and self.extra_count == 0:
             detail += "; NO RULES YET for " + ", ".join(f"{l} ({n} files)" for l, n in sorted(uncovered.items()))
         return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
 
@@ -131,3 +134,30 @@ def _snippet(root: Path, r: dict) -> str:
         return "\n".join(lines[r["start"]["line"] - 1:r["end"]["line"]])[:300].strip()
     except (OSError, IndexError):
         return ""
+
+
+def _route_rule(routes: list[str]) -> str:
+    """Project-specific sensitive routes from the profile become an extra no-login-check rule."""
+    import re as _re
+    alts = "|".join(_re.escape(r.strip().strip("/")) for r in routes if r.strip().strip("/"))
+    rule = {"rules": [{
+        "id": "TF-PROJECT-ROUTE-NO-AUTH", "languages": ["javascript", "typescript"], "severity": "ERROR",
+        "message": "Route the project profile marks as sensitive has no login check",
+        "patterns": [
+            {"pattern-either": [{"pattern": "$APP.$M($PATH, async ($REQ, $RES) => {...})"},
+                                {"pattern": "$APP.$M($PATH, ($REQ, $RES) => {...})"},
+                                {"pattern": "$APP.$M($PATH, async function ($REQ, $RES) {...})"},
+                                {"pattern": "$APP.$M($PATH, function ($REQ, $RES) {...})"}]},
+            {"metavariable-regex": {"metavariable": "$M", "regex": "^(get|post|put|patch|delete|all)$"}},
+            {"metavariable-regex": {"metavariable": "$PATH", "regex": f"^['\"`]/({alts})(/|['\"`?])"}},
+        ],
+        "metadata": {"tforge-severity": "BLOCKER", "category": "authorization", "regulations": ["POPIA-19"],
+                     "why": "The project profile lists this route as sensitive, and its handler has no "
+                            "authentication middleware.",
+                     "fix": "Add the auth middleware to the route or its router."},
+    }]}
+    import yaml
+    f = tempfile.NamedTemporaryFile("w", suffix=".yml", prefix="cr-project-rules-", delete=False)
+    yaml.safe_dump(rule, f)
+    f.close()
+    return f.name

@@ -4,38 +4,56 @@ One command that reviews any TForge project for security holes, leaked secrets, 
 data protection and AI-governance gaps, and gives a **PASS** or **FAIL**. The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
-Status: **phase 3** (core scanners, report, gate, AI / privacy / data-flow rules, compliance summary, AI review layer). Plan: *Code Review Reviewer: Research and Plan*.
+Status: **0.5.0**: one command, two outputs, project profiles, new/existing project stages, AI review layer. Plan: *Code Review Reviewer: Research and Plan*.
 
 To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Run it
 
-Needs Python 3.14 or newer.
+One command, in the project's folder:
 
 ```bash
-uv venv -p 3.14 && . .venv/bin/activate && uv pip install -e '.[dev]'   # '.[ai]' for the AI review only
+code-reviewer
 ```
+
+That is all. It reads the project profile (and asks a few questions to create one the first time), runs every
+check, runs the AI review if the profile allows it, and writes two outputs to `review-output/`:
+
+| Output | For | Contents |
+|---|---|---|
+| `review-summary.html` / `.md` | managers, project owners | Plain English, no code: the result, what must be fixed, threats and security concerns, what was checked, what is working well, what to improve even if it passed, what people still need to check, compliance, and what the review could not do |
+| `review-technical.html` / `.md` | developers | Every finding with the code (line marked), what it means, the fix, a worked fix example in the project's language, the AI's fix when it ran, regulation clauses, where data goes |
+| `review.json`, `review.sarif` | tools | The same findings for dashboards and code-review tools |
+
+Exit code `0` = pass, `1` = fail, `2` = could not run, so the same command can stop a deploy.
+Other forms: `code-reviewer /path/to/project`, or a git URL with `--ref <branch>`.
+
+Install (Python 3.14 or newer):
 
 ```bash
-code-reviewer scan /path/to/project
+uv venv -p 3.14 && . .venv/bin/activate && uv pip install -e '.[ai]'
 ```
 
-```bash
-code-reviewer scan https://bitbucket.org/tforge/atlas.git --ref main
-```
-
-Reports go to `review-output/` as `report.html`, `report.md`, `report.json` and `report.sarif`.
-Exit code `0` = pass, `1` = fail, `2` = could not run. Use the exit code to stop a deploy.
-
-With every scanner installed (recommended, on the server):
+Or with Docker, which also includes gitleaks and Trivy:
 
 ```bash
 docker build -t code-reviewer .
 ```
 
 ```bash
-docker run --rm -v "$PWD:/work:ro" -v "$PWD/review-output:/out" code-reviewer scan /work --out /out
+docker run --rm -v "$PWD:/work" code-reviewer
 ```
+
+## Project profile and project stages
+
+Each project has a `.code-reviewer.yml` profile with what makes it different: stage (new or existing),
+who can reach it, what personal data it handles, which AI providers, models and outside services are
+approved, and extra sensitive routes. See [docs/profile.md](docs/profile.md).
+
+- **New project:** strict from the first commit (fails from MED up); nothing can be parked.
+- **Existing project:** fails from HIGH up; the open problems are written to `known-issues-draft.json`.
+  Give each an owner, plan and due date and save it as `.code-reviewer-baseline.json` to track them.
+  BLOCKERs can never be parked.
 
 ## The gate
 
@@ -66,14 +84,14 @@ mistaken for compliance.
 ## AI review (optional)
 
 ```bash
-code-reviewer scan /path/to/project --ai-dry-run
+code-reviewer --ai-dry-run
 ```
 
 ```bash
-code-reviewer scan /path/to/project --ai
+code-reviewer            # runs the AI review when the profile has ai_review: true
 ```
 
-`--ai` asks Claude (`claude-opus-5-5` by default) to check each finding in context, explain it in plain
+The AI review asks Claude (`claude-opus-5-5` by default) to check each finding in context, explain it in plain
 English, suggest a fix, and look for issues the scanners missed. Run `--ai-dry-run` first: it writes
 `ai-payload.txt` with exactly what would be sent, and sends nothing.
 

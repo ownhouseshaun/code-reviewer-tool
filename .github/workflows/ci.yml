@@ -9,7 +9,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv venv -p 3.14 && uv pip install -e '.[dev]'
       - run: .venv/bin/pytest -q
-      - run: .venv/bin/code-reviewer scan . --out review-output
+      - run: .venv/bin/code-reviewer --no-ai
       - uses: actions/upload-artifact@v4
         if: always()
         with:

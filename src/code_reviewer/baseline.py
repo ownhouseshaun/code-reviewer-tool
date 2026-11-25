@@ -6,7 +6,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from .models import Finding
+from .models import Finding, Severity
 
 BASELINE_FILE = ".code-reviewer-baseline.json"
 REQUIRED = ("fingerprint", "rule_id", "reason", "owner", "expires")
@@ -34,10 +34,30 @@ def load(root: Path) -> tuple[dict[str, dict], list[str]]:
 
 
 def split(findings: list[Finding], accepted: dict[str, dict]):
+    """BLOCKERs are never parked: an entry for one is ignored and the finding stays open."""
     open_, ok = [], []
     for f in findings:
-        (ok.append((f, accepted[f.fingerprint])) if f.fingerprint in accepted else open_.append(f))
+        if f.fingerprint in accepted and f.severity != Severity.BLOCKER:
+            ok.append((f, accepted[f.fingerprint]))
+        else:
+            open_.append(f)
     return open_, ok
+
+
+def draft_known_issues(review, fail_at: Severity) -> str | None:
+    """For existing projects: the open problems, ready for an owner and due date to be filled in."""
+    items = [{"fingerprint": f.fingerprint, "rule_id": f.rule_id, "title": f.title, "file": f.file,
+              "severity": f.severity.name, "reason": "", "owner": "", "expires": ""}
+             for f in review.findings if f.severity >= fail_at and f.severity != Severity.BLOCKER
+             and f.tool != "ai-review"]
+    if not items:
+        return None
+    return json.dumps({
+        "_instructions": "Known problems in an existing project. For each one you will fix later, fill in owner, "
+                         "reason (the plan) and expires (the due date, YYYY-MM-DD), then save this file as "
+                         f"{BASELINE_FILE} in the project. Entries left blank are ignored. BLOCKERs are not listed: "
+                         "they must be fixed.",
+        "accepted": items}, indent=2)
 
 
 EXCLUDE_FILE = ".code-reviewer-exclude"

@@ -1,0 +1,212 @@
+"""The project profile: what makes this project different from the default checks.
+
+It lives in the project as `.code-reviewer.yml`, so it travels with the code and changes to it are reviewed.
+The first time `code-reviewer` runs in a project without one, it asks a few questions and writes it.
+Without a profile (for example in an automated run) the default checks still run, the AI review stays off,
+and the report says the profile is missing.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+PROFILE_FILE = ".code-reviewer.yml"
+
+TEMPLATE = """\
+# code-reviewer project profile. Keep it in the project; review changes to it like code.
+# Every field changes what the reviewer checks. See docs/profile.md in the code-reviewer repo.
+
+project:
+  name: {name}
+  owner: {owner}                # signs off exceptions and known issues
+  description: {description}
+
+# new      = nothing built yet: strict from the first commit, no parked issues
+# existing = already built: current problems are recorded as known issues with owners and due dates
+stage: {stage}
+
+# internal = staff only, on the office network or VPN;  public = reachable from the internet
+exposure: {exposure}
+
+users: {users}                  # any of: staff, customers, public, children
+
+data:                           # what personal information the project handles (POPIA)
+  personal_information: {personal}
+  special_personal_information: {special}   # health, religion, race, biometrics, criminal record (POPIA s26)
+  children: {children}
+  financial: {financial}
+  card_payments: {cards}       # turns on PCI DSS checks
+
+regions: {regions}              # where users are; EU turns on GDPR checks
+
+ai:
+  uses_ai: {uses_ai}
+  approved_providers: {providers}   # any AI provider in the code that is not listed here is a finding
+  approved_models: {models}         # any model name in the code that is not listed here is a finding
+  ai_review: {ai_review}            # allow redacted code to be sent to Claude for the AI review
+
+# Outside services the project is allowed to send data to. Anything else found in the code is a finding.
+# Use the names shown under "Where data goes" in the report.
+approved_services: {services}
+
+sensitive_routes: []            # extra routes that must require login, e.g. [/billing, /export]
+
+notes: ""                       # anything a reviewer should know about this project
+"""
+
+QUESTIONS = [
+    ("name", "Project name", None),
+    ("owner", "Who owns it (signs off exceptions)?", None),
+    ("description", "One line: what does it do?", ""),
+    ("stage", "Is it a new project or already built? [new/existing]", "existing"),
+    ("exposure", "Who can reach it? [internal/public]", "internal"),
+    ("users", "Who uses it? (comma list: staff, customers, public, children)", "staff"),
+    ("personal", "Does it handle personal information? [y/n]", "y"),
+    ("special", "Special personal information (health, biometrics, religion, criminal record)? [y/n]", "n"),
+    ("children", "Information about children? [y/n]", "n"),
+    ("financial", "Financial information? [y/n]", "n"),
+    ("cards", "Card payments? [y/n]", "n"),
+    ("regions", "Where are its users? (comma list, e.g. ZA, EU)", "ZA"),
+    ("uses_ai", "Does it use AI? [y/n]", "y"),
+    ("providers", "Approved AI providers (comma list)", "Anthropic"),
+    ("models", "Approved AI models (comma list)", "claude-opus-5-5"),
+    ("ai_review", "Allow redacted code to be sent to Claude for the AI review? [y/n]", "y"),
+    ("services", "Approved outside services (comma list, can be empty)", "Anthropic"),
+]
+
+
+@dataclass
+class Profile:
+    present: bool = False
+    name: str = ""
+    owner: str = ""
+    stage: str = "existing"
+    exposure: str = "internal"
+    users: list[str] = field(default_factory=lambda: ["staff"])
+    data: dict = field(default_factory=dict)
+    regions: list[str] = field(default_factory=lambda: ["ZA"])
+    ai: dict = field(default_factory=dict)
+    approved_services: list[str] | None = None   # None = not declared, so not enforced
+    sensitive_routes: list[str] = field(default_factory=list)
+    notes: str = ""
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def is_public(self) -> bool:
+        return self.exposure == "public"
+
+    @property
+    def ai_review_allowed(self) -> bool:
+        return self.present and bool(self.ai.get("ai_review"))
+
+    @property
+    def approved_providers(self) -> list[str] | None:
+        return self.ai.get("approved_providers") if self.present and "approved_providers" in self.ai else None
+
+    @property
+    def approved_models(self) -> list[str] | None:
+        return self.ai.get("approved_models") if self.present and "approved_models" in self.ai else None
+
+    def applicable_regulations(self) -> list[str]:
+        regs = ["POPIA (Act 4 of 2013)"]
+        if self.ai.get("uses_ai", True):
+            regs += ["EU AI Act (as a benchmark; binding if EU users)", "ISO/IEC 42001"]
+        if any(r.upper() in ("EU", "EEA") for r in self.regions):
+            regs.append("GDPR (EU users)")
+        if self.data.get("card_payments"):
+            regs.append("PCI DSS (card payments)")
+        if self.data.get("special_personal_information"):
+            regs.append("POPIA s26 special personal information")
+        if self.data.get("children") or "children" in self.users:
+            regs.append("POPIA s34 children's personal information")
+        return regs
+
+
+def _as_list(v) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [x.strip() for x in v.split(",") if x.strip()]
+    return [str(x) for x in v]
+
+
+def load(root: Path) -> Profile:
+    path = root / PROFILE_FILE
+    if not path.exists():
+        return Profile(problems=[f"No project profile ({PROFILE_FILE}). Default checks only; AI review off."])
+    try:
+        raw = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        return Profile(problems=[f"{PROFILE_FILE} could not be read: {exc}. Default checks only; AI review off."])
+    p = Profile(present=True)
+    proj = raw.get("project") or {}
+    p.name, p.owner = str(proj.get("name") or ""), str(proj.get("owner") or "")
+    p.stage = str(raw.get("stage", "existing")).lower()
+    p.exposure = str(raw.get("exposure", "internal")).lower()
+    p.users = _as_list(raw.get("users", ["staff"]))
+    p.data = raw.get("data") or {}
+    p.regions = _as_list(raw.get("regions", ["ZA"]))
+    p.ai = raw.get("ai") or {}
+    for k in ("approved_providers", "approved_models"):
+        if k in p.ai:
+            p.ai[k] = _as_list(p.ai[k])
+    p.approved_services = _as_list(raw["approved_services"]) if "approved_services" in raw else None
+    p.sensitive_routes = _as_list(raw.get("sensitive_routes"))
+    p.notes = str(raw.get("notes") or "")
+    if p.stage not in ("new", "existing"):
+        p.problems.append(f"stage {p.stage!r} not understood; treated as 'existing'")
+        p.stage = "existing"
+    if p.exposure not in ("internal", "public"):
+        p.problems.append(f"exposure {p.exposure!r} not understood; treated as 'public' to be safe")
+        p.exposure = "public"
+    if not p.owner:
+        p.problems.append("No owner in the profile: nobody can sign off exceptions or known issues.")
+    return p
+
+
+def _yn(v: str) -> str:
+    return "true" if v.strip().lower() in ("y", "yes", "true", "1") else "false"
+
+
+def _ylist(v: str) -> str:
+    items = _as_list(v)
+    return "[" + ", ".join(items) + "]"
+
+
+def render(answers: dict[str, str]) -> str:
+    a = dict(answers)
+    for k in ("personal", "special", "children", "financial", "cards", "uses_ai", "ai_review"):
+        a[k] = _yn(a.get(k, "n"))
+    for k in ("users", "regions", "providers", "models", "services"):
+        a[k] = _ylist(a.get(k, ""))
+    for k in ("name", "owner", "description"):
+        a[k] = yaml.safe_dump(a.get(k, ""), default_style='"').strip()
+    a["stage"] = a.get("stage", "existing").strip().lower()
+    a["exposure"] = a.get("exposure", "internal").strip().lower()
+    return TEMPLATE.format(**a)
+
+
+def interactive_init(root: Path, ask=input, say=print) -> Path:
+    say(f"No {PROFILE_FILE} in this project. A few questions to set it up (Enter accepts the [default]):")
+    answers = {}
+    for key, question, default in QUESTIONS:
+        if key == "name":
+            default = root.resolve().name
+        while True:
+            hint = f" [{default}]" if default not in (None, "") else ""
+            reply = ask(f"  {question}{hint}: ").strip()
+            if reply or default is not None:
+                answers[key] = reply or (default or "")
+                break
+    path = root / PROFILE_FILE
+    path.write_text(render(answers))
+    say(f"Wrote {path}. Commit it with the project.")
+    return path
+
+
+def can_ask() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()

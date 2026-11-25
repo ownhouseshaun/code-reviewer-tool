@@ -55,7 +55,8 @@ Only real, exploitable or compliance-relevant problems; no style comments. Retur
 are none.
 
 Write explanations for a developer in plain English, two or three sentences, saying what could happen in \
-practice. Fixes must be concrete and fit the code shown."""
+practice. Fixes must be concrete and fit the code shown. In fix_code, give the corrected lines in the file's own \
+language, ready to paste (empty string for false positives)."""
 
 RESPONSE_SCHEMA = {
     "type": "object",
@@ -69,8 +70,9 @@ RESPONSE_SCHEMA = {
                     "verdict": {"type": "string", "enum": ["confirmed", "likely_false_positive", "needs_human"]},
                     "explanation": {"type": "string"},
                     "fix": {"type": "string"},
+                    "fix_code": {"type": "string"},
                 },
-                "required": ["id", "verdict", "explanation", "fix"],
+                "required": ["id", "verdict", "explanation", "fix", "fix_code"],
                 "additionalProperties": False,
             },
         },
@@ -245,7 +247,8 @@ class AIReviewer:
                 f = req.findings.get(a.get("id"))
                 if f is None:
                     continue
-                f.ai_note = {"verdict": a["verdict"], "explanation": a["explanation"], "fix": a["fix"]}
+                f.ai_note = {"verdict": a["verdict"], "explanation": a["explanation"], "fix": a["fix"],
+                             "fix_code": a.get("fix_code", "")}
                 assessed += 1
             for issue in data.get("additional_issues", [])[:5]:
                 new.append(Finding(

@@ -1,0 +1,31 @@
+# code-reviewer project profile for code-reviewer itself.
+
+project:
+  name: "code-reviewer"
+  owner: "Shaun"
+  description: "TForge code review tool: security, data-protection and AI-governance checks for any project"
+
+stage: existing
+exposure: internal
+users: [staff]
+
+data:
+  personal_information: false
+  special_personal_information: false
+  children: false
+  financial: false
+  card_payments: false
+
+regions: [ZA]
+
+ai:
+  uses_ai: true
+  approved_providers: [Anthropic]
+  approved_models: [claude-opus-5-5]
+  ai_review: false            # the reviewer's own code is reviewed by the scanners and by people
+
+approved_services: [Anthropic]
+
+sensitive_routes: []
+
+notes: "Test fixtures under tests/fixtures are deliberately insecure and excluded from findings."

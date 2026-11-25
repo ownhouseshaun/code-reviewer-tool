@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .models import Finding, Review, Severity, Status
+from .fixes import FIX_EXAMPLES, language_of
 from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
 
 # Bump when report.json changes shape in a way readers must notice.
@@ -57,7 +58,7 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     passed, reasons = gate(review, fail_at)
     fs = review.findings
     out = [
-        f"# Code review: {review.target}",
+        f"# Technical review: {review.target}",
         "",
         f"**Commit:** {review.commit} · **Run:** {review.started} · **code-reviewer** {__version__} · "
         f"**Gate:** fails at {fail_at.name} or above",
@@ -89,8 +90,11 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
             regs = ", ".join(CLAUSES[c][0] for c in clauses_for(f) if c in CLAUSES)
             out += [f"### 2.{n} [{sev.name}] {f.title}", "",
                     f"`{_where(f)}` · {f.tool} · `{f.rule_id}` · {f.category}" + (f" · {regs}" if regs else ""), ""]
-            if f.evidence:
-                out += ["```", f.evidence, "```", ""]
+            lang = language_of(f.file)
+            if f.context:
+                out += [f"```{lang}", f.context, "```", ""]
+            elif f.evidence:
+                out += [f"```{lang}", f.evidence, "```", ""]
             if f.why:
                 out += [f"**What it means.** {f.why}", ""]
             if f.ai_note:
@@ -100,10 +104,15 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
                 out += [f"**{label}.** {f.ai_note['explanation']}", ""]
                 if f.ai_note.get("fix") and f.ai_note["verdict"] != "likely_false_positive":
                     out += [f"**AI-suggested fix.** {f.ai_note['fix']}", ""]
+                    if f.ai_note.get("fix_code"):
+                        out += [f"```{lang}", f.ai_note["fix_code"], "```", ""]
             if f.tool == "ai-review":
                 out += ["*Raised by the AI review only. Advisory: it does not affect PASS/FAIL until a person confirms it.*", ""]
             if f.fix:
                 out += [f"**Fix.** {f.fix}", ""]
+            if f.rule_id in FIX_EXAMPLES:
+                ex_lang, ex = FIX_EXAMPLES[f.rule_id]
+                out += ["**Example of the fix:**", "", f"```{ex_lang}", ex, "```", ""]
     if not fs:
         out.append("No open findings.")
 
@@ -213,7 +222,7 @@ def to_html(md: str, title: str) -> str:
         return re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     for line in lines:
         if line.startswith("```"):
-            body.append("</pre>" if in_code else "<pre>")
+            body.append("</code></pre>" if in_code else f"<pre><code class='lang-{html.escape(line[3:].strip())}'>")
             in_code = not in_code
             continue
         if in_code:

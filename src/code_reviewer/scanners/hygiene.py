@@ -52,7 +52,7 @@ class HygieneScanner(Scanner):
                 fix="Add `.env` and `.env.*` (keep `!.env.example`).", category="secrets"))
 
         code = [p for p in files if p.suffix in CODE_SUFFIXES]
-        tests = [p for p in code if re.search(r"(^|/)(tests?|__tests__|spec)(/|$)|(^test_|_test\.|\.test\.|\.spec\.)",
+        tests = [p for p in code if re.search(r"(^|/)(tests?|__tests__|spec)(/|$)|((^|/)test_|_test\.|\.test\.|\.spec\.)",
                                                rel(root, p))]
         if code and not tests:
             f.append(Finding(

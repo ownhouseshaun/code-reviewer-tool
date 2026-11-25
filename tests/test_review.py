@@ -1,6 +1,7 @@
 """Every planted flaw in the fixture must be caught, and the gate must never pass on missing coverage."""
 
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -110,11 +111,12 @@ def test_policy_checks_are_not_checked_without_tforge_policies(tmp_path):
 
 
 def test_cli_writes_all_reports_and_exit_code(tmp_path):
-    code = main(["scan", str(FIXTURE), "--out", str(tmp_path)])
+    code = main([str(FIXTURE), "--out", str(tmp_path)])
     assert code == 1
-    for ext in ("md", "html", "json", "sarif"):
-        assert (tmp_path / f"report.{ext}").stat().st_size > 0
-    sarif = json.loads((tmp_path / "report.sarif").read_text())
+    for name in ("review-summary.md", "review-summary.html", "review-technical.md", "review-technical.html",
+                 "review.json", "review.sarif"):
+        assert (tmp_path / name).stat().st_size > 0
+    sarif = json.loads((tmp_path / "review.sarif").read_text())
     assert sarif["runs"][0]["results"]
 
 
@@ -183,3 +185,34 @@ def test_public_routes_are_not_flagged_as_missing_auth(fixture_review):
     src = (FIXTURE / "server.js").read_text().splitlines()
     health = next(i for i, l in enumerate(src, 1) if '"/health"' in l)
     assert all(f.line != health for f in fixture_review.findings if f.rule_id == "TF-JS-ROUTE-NO-AUTH")
+
+
+def test_technical_report_shows_code_and_fixes(fixture_review):
+    md = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "```javascript" in md and "```python" in md
+    assert "**Example of the fix:**" in md and "requireAdmin" in md
+    assert ">  " in md or "> " in md  # the finding's own line is marked in the code context
+
+
+def test_reports_never_print_the_secrets_they_found(tmp_path):
+    main([str(FIXTURE), "--out", str(tmp_path), "--no-ai"])
+    planted = re.findall(r'DB_PASSWORD = "([^"]+)"', (FIXTURE / "app.py").read_text())
+    planted += re.findall(r"^SECRET_KEY=(\S+)", (FIXTURE / ".env").read_text(), re.M)
+    assert planted
+    for name in ("review-summary.md", "review-technical.md", "review.json", "review.sarif"):
+        text = (tmp_path / name).read_text()
+        assert not any(p in text for p in planted), name
+
+
+def test_prose_under_a_secret_sounding_key_is_not_a_secret(tmp_path):
+    (tmp_path / "msgs.py").write_text('MESSAGES = {\n    "secrets": "Anyone with a copy of the code could use the keys.",\n}\n')
+    review, _ = execute(tmp_path, "t", [])
+    assert not any(f.rule_id.startswith("SECRET-") for f in review.findings)
+
+
+def test_test_files_in_subfolders_count_as_tests(tmp_path):
+    (tmp_path / "svc").mkdir()
+    (tmp_path / "svc" / "app.py").write_text("def f():\n    return 1\n")
+    (tmp_path / "svc" / "test_app.py").write_text("def test_f():\n    assert True\n")
+    review, _ = execute(tmp_path, "t", [])
+    assert not any(f.rule_id == "HYG-NO-TESTS" for f in review.findings)
