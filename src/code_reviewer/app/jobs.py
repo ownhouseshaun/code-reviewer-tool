@@ -73,9 +73,13 @@ class Worker:
         work = Path(tempfile.mkdtemp(prefix="cr-app-"))
         try:
             try:
+                skipped: list[str] = []
                 if job.kind == "zip":
                     log("Unpacking the zip safely")
-                    root = intake.extract_zip(Path(job.value), work / "src")
+                    root = intake.extract_zip(Path(job.value), work / "src", skipped)
+                    if skipped:
+                        log(f"Skipped {len(skipped)} link(s) in the zip (links are never followed): "
+                            + ", ".join(skipped[:5]) + (" ..." if len(skipped) > 5 else ""))
                 elif job.kind == "git":
                     log("Fetching the repository")
                     root = intake.clone_repo(job.value, job.ref, work / "src")
@@ -86,8 +90,9 @@ class Worker:
                 return
             prof = profile_from_text(self.store.profile_text(job.pid))
             name = self.store.project(job.pid)["name"]
+            notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped] if job.kind == "zip" else []
             outcome = run_review(root, name, self.store.report_dir(job.rid), prof, ai=job.ai,
-                                 ai_settings=self.ai_settings(), progress=log)
+                                 ai_settings=self.ai_settings(), progress=log, extra_notes=notes)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,
                 "ai": outcome.ai_status, "stage": outcome.stage, "draft": bool(outcome.draft)})

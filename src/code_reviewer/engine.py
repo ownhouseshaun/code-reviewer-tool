@@ -64,7 +64,8 @@ def clone(url: str, ref: str | None, into: Path) -> Path:
 def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None" = None, *,
                fail_at: Severity | None = None, ai: bool = True, ai_dry_run: bool = False,
                extra_semgrep: list[str] | None = None, policies: Path = DEFAULT_POLICIES,
-               progress: Callable[[str], None] = lambda _m: None, ai_settings: dict | None = None) -> Outcome:
+               progress: Callable[[str], None] = lambda _m: None, ai_settings: dict | None = None,
+               extra_notes: list[str] | None = None) -> Outcome:
     """Run every check on the code in `root` and write both outputs to `out`."""
     prof = prof if prof is not None else profile.load(root)
     fail_at = fail_at or (Severity.MED if prof.stage == "new" else Severity.HIGH)
@@ -74,6 +75,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
 
     progress(f"Reviewing {label} ({'profile: ' + prof.stage + ' project' if prof.present else 'no profile: default checks'})")
     review, notes = execute(root, label, extra_semgrep or [], prof, progress)
+    notes += extra_notes or []
 
     ai_status = "off"
     if ai_dry_run or (prof.ai_review_allowed and ai):

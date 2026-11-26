@@ -170,14 +170,18 @@ def test_zip_slip_is_rejected(tmp_path, name):
     assert not (tmp_path / "escape.txt").exists()
 
 
-def test_zip_links_are_rejected(tmp_path):
+def test_zip_links_are_skipped_never_followed(tmp_path):
+    """Real repositories contain links (GitHub zips include them). They are skipped and listed, not followed."""
     p = tmp_path / "link.zip"
     with zipfile.ZipFile(p, "w") as z:
-        info = zipfile.ZipInfo("link")
+        info = zipfile.ZipInfo("proj/link")
         info.external_attr = (0o120777 << 16)
         z.writestr(info, "/etc/passwd")
-    with pytest.raises(intake.IntakeError):
-        intake.extract_zip(p, tmp_path / "out")
+        z.writestr("proj/app.py", "print(1)\n")
+    skipped = []
+    root = intake.extract_zip(p, tmp_path / "out", skipped)
+    assert skipped == ["proj/link"]
+    assert (root / "app.py").exists() and not (root / "link").exists() and not (root / "link").is_symlink()
 
 
 def test_zip_bombs_are_rejected(tmp_path, monkeypatch):
