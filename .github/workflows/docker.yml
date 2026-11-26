@@ -14,12 +14,14 @@ jobs:
         run: docker build -t code-reviewer .
       - name: The command reviews the planted-flaw fixture with every scanner
         run: |
+          mkdir -p out
           set +e
-          docker run --rm -v "$PWD/tests/fixtures/vulnerable_app:/work:ro" -v "$PWD/out:/out" \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/tests/fixtures/vulnerable_app:/work:ro" -v "$PWD/out:/out" \
             code-reviewer /work --out /out --no-ai
           code=$?
           set -e
           test "$code" = 1   # the fixture must FAIL
+          test -f out/review-summary.html && test -f out/review-technical.html
           python3 - <<'PY'
           import json
           d = json.load(open("out/review.json"))

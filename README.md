@@ -41,7 +41,7 @@ docker build -t code-reviewer .
 ```
 
 ```bash
-docker run --rm -v "$PWD:/work" code-reviewer
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" code-reviewer
 ```
 
 ## Project profile and project stages

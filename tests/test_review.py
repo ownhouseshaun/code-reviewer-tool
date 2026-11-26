@@ -1,6 +1,7 @@
 """Every planted flaw in the fixture must be caught, and the gate must never pass on missing coverage."""
 
 import json
+import os
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -234,3 +235,16 @@ app.post('/run', requireAdmin, async (req, res) => {
         review, _ = execute(tmp_path, "t", [])
         lines.append(sorted(f.line for f in review.findings if f.rule_id == "TF-JS-SQL-STRING-BUILD"))
     assert lines[0] and lines.count(lines[0]) == 3, lines
+
+
+def test_unwritable_report_folder_gives_a_clear_message(tmp_path, capsys):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        if os.access(locked, os.W_OK):  # running as root: permissions don't apply
+            pytest.skip("permission checks don't apply to root")
+        assert main([str(FIXTURE), "--out", str(locked / "out"), "--no-ai"]) == 2
+        assert "Cannot write the reports" in capsys.readouterr().err
+    finally:
+        locked.chmod(0o700)

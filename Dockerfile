@@ -21,14 +21,17 @@ COPY src ./src
 COPY policies ./policies
 RUN pip install --no-cache-dir '.[app]'
 
+# Works as the built-in "reviewer" user or as any host user (docker run --user "$(id -u):$(id -g)"),
+# so reports written to a mounted folder belong to whoever ran the review.
+ENV HOME=/tmp TRIVY_CACHE_DIR=/opt/trivy-cache
+# Trivy's vulnerability database is fetched at build time, readable by every user, so reviews work offline.
+RUN mkdir -p /opt/trivy-cache && trivy fs --download-db-only --quiet && chmod -R a+rX /opt/trivy-cache
 RUN useradd --create-home reviewer && mkdir -p /data && chown reviewer /data
 USER reviewer
-# Fetch Trivy's vulnerability database at build time so reviews work offline.
-RUN trivy fs --download-db-only --quiet || true
 
 ENV CODE_REVIEWER_POLICIES=/opt/code-reviewer/policies
 WORKDIR /work
-# Command:  docker run --rm -v "$PWD:/work" code-reviewer
+# Command:  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" code-reviewer
 # Web app:  docker run -d -p 8600:8600 -v cr-data:/data --entrypoint code-reviewer-web code-reviewer \
 #               serve --host 0.0.0.0 --data /data          (create users first with: ... add-user NAME --admin)
 ENV CODE_REVIEWER_DATA=/data
