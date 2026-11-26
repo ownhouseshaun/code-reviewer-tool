@@ -17,6 +17,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -130,6 +131,8 @@ class Audit:
 
 # --- private repository tokens ----------------------------------------------------------------------------
 GIT_HOST_KEYS = {"github.com": "GITHUB", "bitbucket.org": "BITBUCKET"}
+# Values copied from instructions instead of a real token. Treated as "no token", and the pages say so.
+PLACEHOLDER_TOKEN = re.compile(r"(?i)^(your[_-]?token|<.*>|token|changeme|xxx+|none|null|\$\{?\w+\}?)$")
 
 
 class GitTokens:
@@ -143,6 +146,10 @@ class GitTokens:
         self.mode = mode
 
     def get(self, host: str) -> str | None:
+        raw = self._raw(host)
+        return None if not raw or PLACEHOLDER_TOKEN.match(raw.strip()) else raw.strip()
+
+    def _raw(self, host: str) -> str | None:
         key = GIT_HOST_KEYS.get((host or "").lower())
         if not key:
             return None
@@ -160,8 +167,13 @@ class GitTokens:
             import keyring
             keyring.set_password(KEYRING_SERVICE, f"git-{key.lower()}", token.strip())
 
-    def status(self) -> dict[str, bool]:
-        return {host: bool(self.get(host)) for host in GIT_HOST_KEYS}
+    def status(self) -> dict[str, str]:
+        """'set', 'none', or 'placeholder' (an example value such as YOUR_TOKEN was set instead of a real token)."""
+        out = {}
+        for host in GIT_HOST_KEYS:
+            raw = self._raw(host)
+            out[host] = "set" if self.get(host) else ("placeholder" if raw and raw.strip() else "none")
+        return out
 
 
 # --- AI settings ------------------------------------------------------------------------------------------

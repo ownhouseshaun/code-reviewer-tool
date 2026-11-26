@@ -140,8 +140,13 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
             "clause is met.", "",
             "| Clause | Title | Result |", "|---|---|---|"]
     gate_fs = [f for f in fs if f.tool != "ai-review"]
+    switched_on = " ".join(review.profile_effects)
     for code, (label, title) in CLAUSES.items():
         found = standards.findings_for(code, gate_fs)
+        # GDPR and PCI DSS rows appear only when the profile switches them on (EU users, card payments).
+        if not found and ((code.startswith("GDPR-") and "GDPR" not in switched_on) or
+                          (code.startswith("PCI-") and "Card payments" not in switched_on)):
+            continue
         if found:
             worst = max(f.severity for f in found)
             res = f"**{len(found)} finding(s)**, worst {worst.name}"

@@ -80,6 +80,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
 
     def page(name: str, request: Request, **ctx) -> HTMLResponse:
         user = current(request)
+        ctx.setdefault("can_delete", mode == "desktop" or bool((user or {}).get("a")))
         html = env.get_template(name).render(mode=mode, user=user, csrf=user["c"] if user else "",
                                              version=__version__, **ctx)
         return HTMLResponse(html)
@@ -184,8 +185,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             answers = profile_mod.to_answers(profile_mod.Profile())
         return page("project.html", request, project=proj, profile_text=text, runs=store.runs(proj["id"]),
                     problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
-                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status(),
-                    can_delete=mode == "desktop" or bool((current(request) or {}).get("a")))
+                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status())
 
     @app.post("/projects/{pid}/profile")
     def save_profile(request: Request, pid: str, profile_text: str = Form(...), csrf: str = Form(...)):
@@ -267,8 +267,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         except KeyError:
             raise HTTPException(404, "No such review.")
         files = {k: (store.report_dir(rid) / f).exists() for k, (f, _) in REPORT_FILES.items()}
-        return page("run.html", request, run=run, project=store.project(run["project"]), files=files,
-                    can_delete=mode == "desktop" or bool((current(request) or {}).get("a")))
+        return page("run.html", request, run=run, project=store.project(run["project"]), files=files)
 
     @app.get("/runs/{rid}/status")
     def run_status(rid: str):
@@ -280,6 +279,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
 
     @app.get("/runs/{rid}/{name}")
     def report_file(request: Request, rid: str, name: str, download: int = 0):
+        if name == "delete":   # this route is declared first, so it hands the confirmation page over
+            return confirm_delete_run(request, rid)
         if name not in REPORT_FILES:
             raise HTTPException(404)
         fname, media = REPORT_FILES[name]
@@ -298,6 +299,26 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     def need_delete_rights(user: dict) -> None:
         if mode == "web" and not user.get("a"):
             raise HTTPException(403, "Only an administrator can delete projects and reviews.")
+
+    @app.get("/projects/{pid}/delete", response_class=HTMLResponse)
+    def confirm_delete_project(request: Request, pid: str):
+        need_delete_rights(current(request) or {})
+        try:
+            proj = store.project(pid)
+        except KeyError:
+            raise HTTPException(404, "No such project.")
+        return page("confirm_delete.html", request, kind="project", project=proj,
+                    count=len(store.runs(pid, limit=100_000)), back=request.headers.get("referer") or f"/projects/{pid}")
+
+    @app.get("/runs/{rid}/delete", response_class=HTMLResponse)
+    def confirm_delete_run(request: Request, rid: str):
+        need_delete_rights(current(request) or {})
+        try:
+            run = store.run(rid)
+        except KeyError:
+            raise HTTPException(404, "No such review.")
+        return page("confirm_delete.html", request, kind="run", run=run, project=store.project(run["project"]),
+                    back=request.headers.get("referer") or f"/runs/{rid}")
 
     @app.post("/projects/{pid}/delete")
     def delete_project(request: Request, pid: str, csrf: str = Form(...), confirm_name: str = Form("")):
