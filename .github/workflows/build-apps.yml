@@ -31,7 +31,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip uv
           uv export --frozen --no-dev --extra desktop --no-emit-project -o locked-requirements.txt
-          pip install --require-hashes -r locked-requirements.txt
+          pip install --no-deps --require-hashes -r locked-requirements.txt   # the lock is complete; don't re-resolve
           pip install --no-deps .
           pip install pyinstaller
       - name: Build the app

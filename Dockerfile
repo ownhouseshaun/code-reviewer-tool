@@ -20,9 +20,11 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY policies ./policies
 # Install exactly the versions in uv.lock (the versions the review checks), with their file hashes, then the app.
+# --no-deps: the lock is already the complete, resolved list. pip must not re-resolve it, because uv.lock
+# deliberately overrides versions Semgrep pins (see [tool.uv] in pyproject.toml).
 RUN pip install --no-cache-dir uv \
     && uv export --frozen --no-dev --extra app --no-emit-project -o /tmp/requirements.txt \
-    && pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && pip install --no-cache-dir --no-deps --require-hashes -r /tmp/requirements.txt \
     && pip install --no-cache-dir --no-deps . \
     && pip uninstall -y uv && rm /tmp/requirements.txt
 
