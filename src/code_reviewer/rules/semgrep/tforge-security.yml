@@ -1,0 +1,146 @@
+# TForge rules. Each rule carries its own why/fix so the report reads like the manager's review.
+# metadata.tforge-severity overrides Semgrep's own severity: BLOCKER, HIGH, MED, LOW.
+rules:
+  - id: TF-TOKEN-IN-URL
+    languages: [python]
+    severity: ERROR
+    message: Session or auth token written into the URL query string
+    patterns:
+      - pattern-either:
+          - pattern: st.query_params[$K] = $V
+          - pattern: st.experimental_set_query_params(...)
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i).*(token|session|_s|auth|sid).*
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      why: The token is the whole credential. In a URL it leaks through browser history, screenshots, screen shares, copied links and Referer headers.
+      fix: Keep it in a Secure, HttpOnly, SameSite cookie instead.
+
+  - id: TF-LOGIN-USER-ENUMERATION
+    languages: [python]
+    severity: WARNING
+    message: Login shows different errors for unknown user, inactive user and wrong password
+    patterns:
+      - pattern-inside: |
+          if $U is None:
+              ...
+          elif ...:
+              ...
+          else:
+              ...
+      - pattern-regex: (?i)(user not found|incorrect password|account is inactive)
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      why: Distinct messages let anyone find out which accounts exist and which are active.
+      fix: Show one message ("Incorrect email or password"), log the detail server-side, and rate-limit attempts per IP and per account.
+
+  - id: TF-UNRESTRICTED-UPDATE-PATCH
+    languages: [python]
+    severity: WARNING
+    message: Update function writes an arbitrary caller-supplied dict to the database
+    patterns:
+      - pattern-inside: |
+          def $F(..., $PATCH: dict, ...):
+              ...
+      - pattern: $T.update($PATCH)
+    metadata:
+      tforge-severity: MED
+      category: authorization
+      why: One careless call site away from privilege escalation (e.g. a user setting their own role).
+      fix: Allow-list the writable columns and reject anything else.
+
+  - id: TF-SILENT-EXCEPT
+    languages: [python]
+    severity: INFO
+    message: Exception swallowed without logging
+    pattern-either:
+      - pattern: |
+          try:
+              ...
+          except Exception:
+              pass
+      - pattern: |
+          try:
+              ...
+          except:
+              pass
+    metadata:
+      tforge-severity: LOW
+      category: reliability
+      why: Failures that hide themselves look like success. Security and audit writes must fail loudly.
+      fix: Log the exception, and re-raise where the operation matters.
+
+  - id: TF-WEAK-ENCODING-AS-ENCRYPTION
+    languages: [python]
+    severity: WARNING
+    message: Secret stored with base64 encoding, which is not encryption
+    patterns:
+      - pattern: base64.b64encode($X)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i).*(token|secret|password|api_?key|cred).*
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      why: Base64 is reversible by anyone. Credentials stored this way are effectively plaintext.
+      fix: Encrypt with Fernet (cryptography) using a key from the secret store; refuse to store if the key is missing.
+
+  - id: TF-REQUESTS-VERIFY-FALSE
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate checking is turned off
+    pattern: requests.$M(..., verify=False, ...)
+    metadata:
+      tforge-severity: HIGH
+      category: transport
+      why: Anyone on the network path can impersonate the server and read or change the traffic.
+      fix: Remove verify=False; point verify= at the internal CA bundle if needed.
+
+  - id: TF-DEBUG-ENABLED
+    languages: [python]
+    severity: WARNING
+    message: Debug mode enabled in code
+    pattern-either:
+      - pattern: $APP.run(..., debug=True, ...)
+      - pattern: DEBUG = True
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      why: Debug mode exposes stack traces, settings and sometimes an interactive console.
+      fix: Read debug from an environment setting that is off in production.
+
+  - id: TF-SQL-STRING-BUILD
+    languages: [python]
+    severity: ERROR
+    message: SQL built with string formatting
+    pattern-either:
+      - pattern: $C.execute(f"...", ...)
+      - pattern: $C.execute("..." % $X, ...)
+      - pattern: $C.execute("..." + $X, ...)
+      - pattern: $C.execute("...".format(...), ...)
+      - pattern: $C.execute(f"...")
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      why: If any part of the string comes from a user, they can read or change any data in the database.
+      fix: Use parameterised queries (cursor.execute("... WHERE id = %s", (id,))).
+
+  - id: TF-PLAINTEXT-SECRET-FILE
+    languages: [python]
+    severity: WARNING
+    message: Credentials written to a plain JSON file on disk
+    patterns:
+      - pattern-either:
+          - pattern: $SAVE("$NAME", ...)
+          - pattern: json.dump($D, open("$NAME", ...))
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(key|secret|token|cred|password).*\.json
+    metadata:
+      tforge-severity: BLOCKER
+      category: secrets
+      why: Keys end up readable by anyone with file access, in backups and in copies of the app folder.
+      fix: Keep secrets only in the secret store. A failed secure write should fail, not fall back to disk.

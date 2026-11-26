@@ -1,0 +1,55 @@
+# Personal information (POPIA) and data leaving the project.
+rules:
+  - id: TF-PII-IN-LOGS
+    languages: [python]
+    severity: WARNING
+    message: Personal information or a credential written to logs
+    patterns:
+      - pattern-either:
+          - pattern: print(..., $X, ...)
+          - pattern: logging.$L(..., $X, ...)
+          - pattern: logger.$L(..., $X, ...)
+          - pattern: log.$L(..., $X, ...)
+          - pattern: print(f"...{$X}...")
+          - pattern: logger.$L(f"...{$X}...", ...)
+          - pattern: logging.$L(f"...{$X}...", ...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^[\w.\[\]'"]*(email|phone|mobile|id_?number|identity|passport|password|passwd|token|api_?key|secret|address|dob|birth|salary|bank|account_?no)[\w\]'"]*$
+    metadata:
+      tforge-severity: MED
+      category: privacy
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
+      why: Logs are kept longer, copied more widely and protected less than the database. Personal information in them is a breach waiting to happen, and credentials in them are a leak.
+      fix: Log an internal ID instead, or mask the value (e.g. j***@domain). Never log credentials.
+
+  - id: TF-PII-IN-LOGS-JS
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Personal information or a credential written to logs
+    patterns:
+      - pattern-either:
+          - pattern: console.$L(..., $X, ...)
+          - pattern: logger.$L(..., $X, ...)
+          - pattern: console.$L(`...${$X}...`)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^[\w.\[\]'"]*(email|phone|mobile|id_?number|identity|passport|password|passwd|token|api_?key|secret|address|dob|birth|salary|bank)[\w\]'"]*$
+    metadata:
+      tforge-severity: MED
+      category: privacy
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
+      why: Logs are kept longer and protected less than the database; personal information and credentials in them leak easily.
+      fix: Log an internal ID or a masked value. Never log credentials.
+
+  - id: TF-TELEMETRY-SDK
+    languages: [python, javascript, typescript]
+    severity: INFO
+    message: Third-party analytics or telemetry sends usage data out of the project
+    pattern-regex: (?i)((posthog|mixpanel|amplitude|hotjar|logrocket|fullstory|analytics)\.(init|identify|capture|track|load)\(|sentry_sdk\.init\(|Sentry\.init\(|googletagmanager\.com/|google-analytics\.com/|gtag\(|clarity\.ms/|import\s+posthog|from\s+['\"]posthog)
+    metadata:
+      tforge-severity: MED
+      category: data-egress
+      regulations: [POPIA-20, POPIA-21, POPIA-72]
+      why: Telemetry and session-recording tools can capture what users type and see, including personal information, and send it to a third party, often outside South Africa.
+      fix: Remove it, self-host it, or record the provider with its contract and transfer basis and turn off input capture.

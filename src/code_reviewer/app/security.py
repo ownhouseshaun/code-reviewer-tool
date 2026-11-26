@@ -1,0 +1,166 @@
+"""Who may use the app, and where its secrets live.
+
+Installed app: one user, reachable only from this PC. It listens on 127.0.0.1 only, and a random launch token
+(set as a cookie when the window opens) is required on every request, so other programs and web pages on the
+same PC cannot drive it. The Host header must be the loopback address (blocks DNS-rebinding tricks).
+
+Web app: named users with argon2-hashed passwords, a signed HttpOnly SameSite=Strict session cookie (Secure when
+served over HTTPS), a CSRF token on every form, login attempt limits, one login error message for every failure,
+and an append-only audit log of logins, settings changes and reviews.
+
+AI gateway key: installed app keeps it in the operating system's key store (Windows Credential Manager, macOS
+Keychain, Linux Secret Service). Web app reads it from the environment of the server process. Never in a file.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+KEYRING_SERVICE = "tforge-code-reviewer"
+SESSION_SECONDS = 8 * 3600
+_ph = PasswordHasher()
+
+
+# --- users (web app) ---------------------------------------------------------------------------------------
+class Users:
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = threading.Lock()
+
+    def _load(self) -> dict:
+        return json.loads(self.path.read_text()) if self.path.exists() else {}
+
+    def add(self, username: str, password: str, admin: bool = False) -> None:
+        if len(password) < 12:
+            raise ValueError("Passwords must be at least 12 characters.")
+        with self._lock:
+            users = self._load()
+            users[username.lower()] = {"hash": _ph.hash(password), "admin": admin}
+            self.path.write_text(json.dumps(users, indent=1))
+            os.chmod(self.path, 0o600)
+
+    def verify(self, username: str, password: str) -> dict | None:
+        user = self._load().get(username.lower())
+        try:
+            if user and _ph.verify(user["hash"], password):
+                return {"name": username.lower(), "admin": bool(user.get("admin"))}
+        except (VerificationError, InvalidHashError):
+            pass
+        if not user:
+            _ph.hash(password)  # same work either way, so timing doesn't reveal which accounts exist
+        return None
+
+    def any(self) -> bool:
+        return bool(self._load())
+
+
+class LoginLimiter:
+    """At most 5 failures per account and 20 per address in 15 minutes."""
+
+    def __init__(self):
+        self.fail: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str) -> list[float]:
+        now = time.time()
+        self.fail[key] = [t for t in self.fail.get(key, []) if now - t < 900]
+        return self.fail[key]
+
+    def blocked(self, user: str, ip: str) -> bool:
+        with self._lock:
+            return len(self._recent("u:" + user.lower())) >= 5 or len(self._recent("ip:" + ip)) >= 20
+
+    def failed(self, user: str, ip: str) -> None:
+        with self._lock:
+            self._recent("u:" + user.lower()).append(time.time())
+            self._recent("ip:" + ip).append(time.time())
+
+
+class Sessions:
+    def __init__(self, secret: str):
+        self.s = URLSafeTimedSerializer(secret, salt="cr-session")
+
+    def issue(self, user: dict) -> str:
+        return self.s.dumps({"u": user["name"], "a": user["admin"], "c": secrets.token_urlsafe(16)})
+
+    def read(self, token: str | None) -> dict | None:
+        if not token:
+            return None
+        try:
+            return self.s.loads(token, max_age=SESSION_SECONDS)
+        except BadSignature:
+            return None
+
+
+def csrf_ok(session: dict | None, submitted: str | None) -> bool:
+    return bool(session and submitted and hmac.compare_digest(session["c"], submitted))
+
+
+def load_or_create_secret(path: Path) -> str:
+    if path.exists():
+        return path.read_text().strip()
+    value = secrets.token_urlsafe(48)
+    path.write_text(value)
+    os.chmod(path, 0o600)
+    return value
+
+
+class Audit:
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = threading.Lock()
+
+    def log(self, who: str, action: str, detail: str = "", ip: str = "") -> None:
+        line = json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": who,
+                           "action": action, "detail": detail, "ip": ip})
+        with self._lock, open(self.path, "a") as f:
+            f.write(line + "\n")
+
+
+# --- AI settings ------------------------------------------------------------------------------------------
+class AISettings:
+    """Gateway address and model in a settings file; the key in the OS key store (installed) or env (web)."""
+
+    def __init__(self, path: Path, mode: str):
+        self.path, self.mode = path, mode
+
+    def get(self) -> dict:
+        data = json.loads(self.path.read_text()) if self.path.exists() else {}
+        return {"base_url": data.get("base_url", ""), "model": data.get("model", "claude-opus-5-5"),
+                "has_key": bool(self.key())}
+
+    def save(self, base_url: str, model: str, key: str | None) -> None:
+        self.path.write_text(json.dumps({"base_url": base_url.strip(), "model": model.strip() or "claude-opus-5-5"}))
+        if key and self.mode == "desktop":
+            import keyring
+            keyring.set_password(KEYRING_SERVICE, "ai-key", key)
+
+    def key(self) -> str | None:
+        if self.mode == "web":
+            return os.environ.get("CODE_REVIEWER_AI_KEY") or None
+        try:
+            import keyring
+            return keyring.get_password(KEYRING_SERVICE, "ai-key")
+        except Exception:
+            return None
+
+    def for_engine(self) -> dict:
+        s = self.get()
+        out = {"model": s["model"]}
+        if s["base_url"]:
+            out["base_url"] = s["base_url"]
+        key = self.key()
+        if key:
+            out["api_key"] = key
+        return out

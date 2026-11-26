@@ -1,0 +1,83 @@
+"""`code-reviewer` (in a project folder) or `code-reviewer <folder or git URL>`: one command runs everything.
+
+It reads the project profile, runs every check and the AI review the profile allows, and writes two
+outputs: a plain-English summary and a technical report. Exit code 0 = pass, 1 = fail, 2 = could not run.
+The web app and the installed app use the same engine (engine.run_review).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+from . import MIN_PYTHON, __version__, baseline, profile
+from .engine import DEFAULT_POLICIES, clone, execute, run_review  # noqa: F401  (execute re-exported for tests)
+from .models import Severity
+
+
+def main(argv: list[str] | None = None) -> int:
+    if sys.version_info < MIN_PYTHON:
+        print(f"code-reviewer needs Python {'.'.join(map(str, MIN_PYTHON))} or newer "
+              f"(this is {sys.version.split()[0]}).", file=sys.stderr)
+        return 2
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--tool"] and len(argv) >= 2:  # packaged apps run their bundled scanners this way
+        from .tooldispatch import run_tool
+        return run_tool(argv[1], argv[2:])
+    if argv and argv[0] == "scan":  # older form, still accepted
+        argv = argv[1:]
+
+    p = argparse.ArgumentParser(
+        prog="code-reviewer",
+        description="Review a project's code. Run it in the project folder: one command does everything.")
+    p.add_argument("--version", action="version", version=f"code-reviewer {__version__}")
+    p.add_argument("target", nargs="?", default=".", help="project folder or git URL (default: this folder)")
+    p.add_argument("--ref", help="branch, tag or commit to check out after cloning")
+    p.add_argument("--out", default="review-output", help="folder for the reports (default: review-output)")
+    p.add_argument("--fail-at", choices=[x.name for x in Severity],
+                   help="override the strictness the project stage sets (new: MED, existing: HIGH)")
+    p.add_argument("--no-ai", action="store_true", help="skip the AI review even if the profile allows it")
+    p.add_argument("--ai-dry-run", action="store_true",
+                   help="write exactly what the AI review would send to ai-payload.txt, and send nothing")
+    p.add_argument("--policies", default=str(DEFAULT_POLICIES), help=argparse.SUPPRESS)
+    p.add_argument("--semgrep-config", action="append", default=[],
+                   help="extra Semgrep config, e.g. p/default (needs semgrep.dev access)")
+    a = p.parse_args(argv)
+
+    with tempfile.TemporaryDirectory(prefix="code-reviewer-") as tmp:
+        is_url = "://" in a.target or a.target.startswith("git@")
+        if is_url:
+            root, label = clone(a.target, a.ref, Path(tmp)), a.target
+        else:
+            root, label = Path(a.target).resolve(), Path(a.target).resolve().name
+            if not root.is_dir():
+                print(f"not a folder: {root}", file=sys.stderr)
+                return 2
+        prof = profile.load(root)
+        if not prof.present and not is_url and profile.can_ask():
+            profile.interactive_init(root)
+            prof = profile.load(root)
+        print(f"code-reviewer {__version__}")
+        outcome = run_review(root, label, Path(a.out), prof,
+                             fail_at=Severity[a.fail_at] if a.fail_at else None, ai=not a.no_ai,
+                             ai_dry_run=a.ai_dry_run, extra_semgrep=a.semgrep_config, policies=Path(a.policies),
+                             progress=lambda m: print(f"  {m}") if m.startswith("Running the AI") or
+                             m.startswith("AI dry run") else None)
+
+    c = outcome.counts
+    print(f"code-reviewer: {'PASS' if outcome.passed else 'FAIL'}  "
+          + "  ".join(f"{k} {c[k]}" for k in ("BLOCKER", "HIGH", "MED", "LOW")))
+    for r in outcome.reasons:
+        print(f"  - {r}")
+    print(f"  summary:   {outcome.files['summary_html']}")
+    print(f"  technical: {outcome.files['technical_html']}  (also .md, review.json, review.sarif)")
+    if outcome.draft:
+        print(f"  known issues: {outcome.draft} lists the open problems. Give each an owner and due date and save "
+              f"it as {baseline.BASELINE_FILE} in the project to track them (BLOCKERs can't be parked).")
+    return 0 if outcome.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

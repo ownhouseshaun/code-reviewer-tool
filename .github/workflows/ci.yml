@@ -1,0 +1,19 @@
+# Tests the reviewer and runs it on itself. Replace with bitbucket-pipelines.yml after the move.
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv -p 3.14 && uv pip install -e '.[dev]'
+      - run: .venv/bin/pytest -q
+      - run: .venv/bin/code-reviewer --no-ai
+      # Keep the report only when something failed, and only briefly: artifact storage counts against the account quota.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: self-review
+          path: review-output/
+          retention-days: 3

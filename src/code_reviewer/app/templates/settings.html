@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Settings · Code Reviewer{% endblock %}
+{% block body %}
+<h1>Settings</h1>
+{% if saved %}<p class="notice pass">Saved.</p>{% endif %}
+<div class="card">
+  <h2>AI review</h2>
+  <p class="muted">Used only for projects whose profile allows the AI review. Code is redacted before it is sent.</p>
+  <form method="post" action="/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="b">Gateway address (leave empty to call Anthropic directly)</label>
+    <input id="b" type="text" name="base_url" value="{{ ai.base_url }}" placeholder="http://llm-gateway:3100">
+    <label for="m">Model</label><input id="m" type="text" name="model" value="{{ ai.model }}">
+    {% if mode == 'desktop' %}
+    <label for="k">Key {% if ai.has_key %}<span class="muted">(a key is stored; leave empty to keep it)</span>{% endif %}</label>
+    <input id="k" type="password" name="key" autocomplete="off">
+    <p class="muted">Stored in this computer's secure key store (Windows Credential Manager, macOS Keychain or Linux Secret Service), never in a file.</p>
+    {% else %}
+    <p class="muted">Key: {% if ai.has_key %}set on the server{% else %}<b>not set</b>{% endif %}. The administrator sets it as
+    CODE_REVIEWER_AI_KEY in the server's environment; it is never typed into or stored by the web app.</p>
+    {% endif %}
+    <p><button type="submit">Save</button></p>
+  </form>
+</div>
+<div class="card"><h2>About</h2>
+  <p>Code Reviewer v{{ version }}. Same review engine as the <code>code-reviewer</code> command and the
+  {% if mode == 'desktop' %}web{% else %}installed{% endif %} app.</p></div>
+{% endblock %}

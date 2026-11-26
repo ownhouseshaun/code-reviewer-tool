@@ -1,0 +1,71 @@
+# Changelog
+
+## 0.7.0 (2026-11-26)
+- Three ways to run one engine: the command, an installed app (Windows, macOS, Linux) and a web app.
+  `engine.run_review()` is shared, so all three give the same result (checked: identical findings from the
+  packaged app and the command).
+- App: projects, a profile form (no YAML needed), zip / folder / repository-link intake, progress, both reports,
+  review history, AI settings. Installed app: 127.0.0.1 only, launch token, Host check, key in the OS key store.
+  Web app: argon2 passwords, signed HttpOnly SameSite cookies, CSRF tokens, login limits, one login error
+  message, audit log, security headers, upload limits. Uploaded code is only read, never run, and deleted after.
+- Zip intake rejects path traversal, absolute paths, links and zip bombs; repository links must be https on an
+  allowed host (no internal addresses, no credentials in links).
+- Packaging: PyInstaller recipe; GitHub workflow builds and smoke-tests Windows (.exe installer), macOS (.dmg,
+  Apple Silicon) and Linux (.tar.gz) packages with the latest gitleaks and Trivy bundled.
+- Packaging bugs found by running the package: Python 3.14 helper processes, Semgrep's pysemgrep re-exec, and a
+  mypyc module (tomli) missing from the bundle. All fixed.
+
+## 0.6.0 (2026-11-26)
+- ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015 applied in full: all 221 clauses and Annex A
+  controls listed with their treatment (automated, evidence, people); every report shows coverage per
+  standard and the technical report lists every item. ISO 42001 now cited with official A.x numbering.
+- New checks from the standards: data dumps committed to the repository (27001 A.8.12), real-looking personal
+  data in test or seed data (A.8.33); good-practice checks for environment separation (A.8.31), security
+  event logging (A.8.15), change records (A.8.32, 9001 8.5.6) and documentation (9001 7.5).
+- Fixed: results were not consistent. Semgrep's data-flow analysis has an internal time limit and, on AEGIS's
+  1,700-line server.js, sometimes dropped a raw-SQL BLOCKER without any error (one run in three). Added a
+  pattern-only twin rule that always fires, and incomplete analysis is now reported as ANALYSIS-INCOMPLETE.
+
+## 0.5.0 (2026-11-25)
+- One command: `code-reviewer` in a project does everything (profile, checks, AI review, reports).
+- Two outputs: `review-summary` (plain English: result, must-fix, threats, what was checked, what works well,
+  improvements even if passed, what people must check, compliance, limits) and `review-technical` (code with
+  the line marked, fix, worked fix example in the project's language, AI fix code).
+- Project profile `.code-reviewer.yml`, created by questions on first run: approved AI providers, models and
+  services become HIGH findings when broken; sensitive routes must have login checks; regulations follow
+  the data and regions.
+- Project stages: `new` (fails from MED, nothing parked) and `existing` (fails from HIGH, known-issues draft).
+  BLOCKERs can never be parked.
+- Strengths and improvements: protective practices found, and ones worth adding even when the review passes.
+- Fixes found on the way: reports never repeat the secrets they found (Bandit put one in a title); report
+  folders are never re-scanned; test files in subfolders count as tests (AEGIS was wrongly reported as having
+  none); test files don't count as places data is sent; prose under a "secrets" key is not a secret.
+
+## 0.4.0 (2026-11-24)
+- Phase 3: optional AI review (`--ai`, `--ai-dry-run`). Claude checks findings in context, explains them,
+  suggests fixes and looks for missed issues in risky files. Redaction before sending; secret files never
+  sent; AI verdicts and suggestions are advisory and never change PASS/FAIL; outages show NOT RUN.
+- `scripts/eval_ai.py` measures the AI against planted flaws, decoy alarms and a manipulation attempt.
+- A leak test caught unquoted `SECRET=value` lines and `.env` files reaching the payload; both fixed.
+
+## 0.3.0 (2026-11-24)
+- Phase 2: AI rules (prompt injection, model output executed or rendered as HTML), privacy rules (personal data
+  and credentials in logs, telemetry SDKs), data-flow inventory of every outside service, AI broker and
+  multiple-provider findings, checksum-checked SA ID number detection.
+- Report: "Where data goes", compliance summary mapped to POPIA / EU AI Act / ISO 42001 clauses (titles checked
+  against the source texts), and the organisational checklist.
+- New TF-JS-ROUTE-NO-AUTH: sensitive Express routes with no login middleware. Found on the AEGIS test run.
+- JS SQL rule now catches raw request SQL passed straight to query().
+- AI-provider line rule replaced by the inventory (cut AEGIS noise from 18 findings to 2).
+
+## 0.2.0 (2026-11-24)
+- First real-project test (AEGIS) drove these fixes:
+  - 9 JavaScript/TypeScript rules; report names languages that have no rules yet
+  - JS SQL rule now tracks request data to the query (taint), so safe allow-listed queries are not flagged
+  - Obvious secret false alarms (placeholder values, detection regexes) are set aside and listed, never hidden
+  - Semgrep evidence read from the file (Semgrep OSS now hides it)
+  - Missing JS lock file is a finding; Bandit "audit" hints are LOW; duplicate Bandit/Semgrep findings merged
+
+## 0.1.0 (2026-11-24)
+- Phase 1: `code-reviewer scan`, scanners for secrets, Semgrep (9 TForge rules), Bandit, pip-audit,
+  npm audit, Trivy and project hygiene; Markdown/HTML/JSON/SARIF reports; gate; baseline and exclusions.

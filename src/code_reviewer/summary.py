@@ -1,0 +1,248 @@
+"""Output 1: the plain-English review summary, for managers and project owners. No code.
+
+It answers, in order: did it pass, what must be fixed, what threats that creates, what was checked, what
+passed, what worked well, what to improve even so, what people still need to check, and what the review
+could not do. Output 2 (the technical report, report.py) holds the code and the fixes.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from .models import Finding, Review, Severity, Status
+from . import standards
+from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
+
+# What each kind of finding means for the business, in one plain sentence.
+THREATS = {
+    "secrets": "Anyone who gets a copy of the code could use the project's passwords and keys.",
+    "injection": "An attacker could run their own database queries or commands on the server.",
+    "authorization": "People could reach data or functions without logging in or without permission.",
+    "authentication": "Accounts and logins could be guessed, stolen or taken over.",
+    "cryptography": "Data that looks protected could be read by anyone who gets hold of it.",
+    "transport": "Traffic could be intercepted and read or changed on its way.",
+    "privacy": "Personal information could leak, which is a POPIA breach.",
+    "data-egress": "Data could go to companies without the contracts POPIA requires.",
+    "ai-provider": "Prompts, which often contain personal information, could go to AI companies that are not approved.",
+    "ai-risk": "The AI features could be manipulated into leaking data or doing things they shouldn't.",
+    "ai-suggestion": "The AI review raised a possible issue that a person should confirm.",
+    "dependencies": "Third-party code the project relies on has publicly known security holes.",
+    "configuration": "Settings weaken the project's defences.",
+    "licensing": "A licence could oblige TForge to publish its own code.",
+    "quality": "The project is harder to keep safe as it changes.",
+    "reliability": "Failures could go unnoticed.",
+    "security": "General security weaknesses were found in the code.",
+}
+
+# Plain names for each check, as the summary's "What was checked" list shows them.
+CHECK_NAMES = {
+    "secrets": "Passwords, keys and tokens left in the code or its history",
+    "semgrep": "Security holes in the code (injection, missing login checks, unsafe settings, AI and privacy rules)",
+    "bandit": "General Python security problems",
+    "pip-audit": "Known security holes in Python libraries",
+    "npm-audit": "Known security holes in JavaScript libraries",
+    "trivy": "Known holes in all libraries, container set-up and licences",
+    "project-hygiene": "Project basics: secret files, tests, containers, ID numbers in files",
+    "data-flows": "Where data goes: every outside service the code talks to",
+    "strengths": "Good practices already in place",
+    "ai-review": "AI review of each finding and of the riskiest files",
+}
+
+# Strengths that a finding in the same area contradicts.
+CONTRADICTED_BY = {
+    "Login checks": {"authorization"}, "Database": {"injection"}, "Secrets": {"secrets"},
+    "Output escaping": {"injection"}, "Dependency lock": {"DEP-NO-LOCKFILE", "DEP-UNPINNED"},
+    "Secret hygiene": {"HYG-GITIGNORE-ENV"}, "Container user": {"HYG-DOCKER-ROOT"},
+    "Automated tests": {"HYG-NO-TESTS"}, "Passwords": {"authentication"},
+}
+
+PLAIN_SEVERITY = {Severity.BLOCKER: "Must fix before release", Severity.HIGH: "Must fix before release",
+                  Severity.MED: "Should fix soon", Severity.LOW: "Worth fixing"}
+
+
+def _where(f: Finding) -> str:
+    if f.file in (".", ""):
+        return "whole project"
+    return f"{f.file}, line {f.line}" if f.line else f.file
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Severity) -> str:
+    fs = review.findings
+    gate_fs = [f for f in fs if f.tool != "ai-review"]
+    must = [f for f in gate_fs if f.severity >= fail_at]
+    should = [f for f in gate_fs if f.severity < fail_at and f.severity >= Severity.MED]
+    minor = [f for f in gate_fs if f.severity < Severity.MED]
+    ai_only = [f for f in fs if f.tool == "ai-review"]
+    strengths = [s for r in review.results for s in r.strengths]
+    improvements = [s for r in review.results for s in r.improvements]
+    inventory = [d for r in review.results for d in r.inventory]
+    found_cats = {f.category for f in gate_fs} | {f.rule_id for f in gate_fs}
+
+    name = (profile.name if profile and profile.present and profile.name else review.target)
+    out = [f"# Code review summary: {name}", "",
+           f"Reviewed {review.started}, version {review.commit}. "
+           + (f"Project stage: **{profile.stage}**, {'reachable from the internet' if profile.is_public else 'internal'}."
+              if profile and profile.present else "No project profile, so only the default checks ran."), ""]
+
+    # 1. Verdict in plain words
+    out += ["## The result", ""]
+    if passed:
+        out.append(f"**PASSED.** No problem serious enough to stop a release was found. "
+                   f"{_count(len(should), 'issue')} should still be fixed soon and {_count(len(minor), 'smaller issue')} are worth fixing.")
+    else:
+        why = []
+        if must:
+            why.append(f"{_count(len(must), 'problem')} must be fixed before this can be released")
+        if any("scanner" in r for r in reasons):
+            why.append("some checks could not run, so the review cannot vouch for those areas")
+        out.append(f"**FAILED.** {'; '.join(why).capitalize()}.")
+    out.append("")
+    if ai_only:
+        out += [f"The AI review also raised {_count(len(ai_only), 'possible issue')} for a person to confirm. "
+                "These do not affect the result.", ""]
+
+    # 2. Must fix
+    out += ["## What must be fixed", ""]
+    if must:
+        out += ["| # | Problem | Where | Why it matters |", "|---|---|---|---|"]
+        for i, f in enumerate(must, 1):
+            out.append(f"| {i} | {f.title} | {_where(f)} | {THREATS.get(f.category, f.why)} |")
+        out += ["", "The technical report gives the code involved and the fix for each one."]
+    else:
+        out.append("Nothing.")
+    out.append("")
+
+    # 3. Threats
+    out += ["## Threats and security concerns", ""]
+    by_cat: dict[str, list[Finding]] = defaultdict(list)
+    for f in fs:
+        if f.severity >= Severity.MED:
+            by_cat[f.category].append(f)
+    if by_cat:
+        for cat, items in sorted(by_cat.items(), key=lambda kv: -max(x.severity for x in kv[1])):
+            worst = max(x.severity for x in items)
+            out.append(f"- **{THREATS.get(cat, cat)}** {_count(len(items), 'finding')}, worst: {worst.name}.")
+    else:
+        out.append("No threats found at medium level or above.")
+    out.append("")
+
+    # 4. Should fix / check
+    out += ["## What should be fixed or checked", ""]
+    if should or minor:
+        for f in should:
+            out.append(f"- {PLAIN_SEVERITY[f.severity]}: {f.title} ({_where(f)}).")
+        if minor:
+            out.append(f"- {_count(len(minor), 'smaller issue')} worth fixing are listed in the technical report.")
+    needs_human = [f for f in fs if f.ai_note and f.ai_note["verdict"] == "needs_human"]
+    maybe_false = [f for f in fs if f.ai_note and f.ai_note["verdict"] == "likely_false_positive"]
+    for f in needs_human:
+        out.append(f"- A person needs to check: {f.title} ({_where(f)}). {f.ai_note['explanation']}")
+    if maybe_false:
+        out.append(f"- The AI review thinks {_count(len(maybe_false), 'finding')} may be false alarms. "
+                   "Each stays open until a person agrees.")
+    for f in ai_only:
+        out.append(f"- To confirm (raised by the AI review): {f.title.removeprefix('AI suggestion: ')} ({_where(f)}).")
+    if not (should or minor or needs_human or maybe_false or ai_only):
+        out.append("Nothing.")
+    out.append("")
+
+    # 5. What was checked
+    out += ["## What was checked", "", "| Check | Result |", "|---|---|"]
+    for r in review.results:
+        label = CHECK_NAMES.get(r.name, r.covers)
+        if r.status == Status.RAN:
+            n = sum(1 for f in r.findings if f.severity >= Severity.MED)
+            res = "Passed: nothing found" if not r.findings else (
+                f"{_count(n, 'issue')} found" if n else f"Passed ({_count(len(r.findings), 'minor note')})")
+            if r.name in ("strengths", "data-flows"):
+                res = r.detail
+        elif r.status == Status.FAILED:
+            res = "**Could not complete.** This area is not covered by this review."
+        else:
+            res = f"Not run: {r.detail}"
+        out.append(f"| {label} | {res} |")
+    out.append("")
+
+    # 6. What worked well
+    out += ["## What is working well", ""]
+    good = [s for s in strengths if not (CONTRADICTED_BY.get(s["area"], set()) & found_cats)]
+    partly = [s for s in strengths if CONTRADICTED_BY.get(s["area"], set()) & found_cats]
+    clean_checks = [CHECK_NAMES.get(r.name, r.name) for r in review.results
+                    if r.status == Status.RAN and not r.findings and r.name not in ("strengths", "data-flows")]
+    for s in good:
+        out.append(f"- {s['detail']}")
+    for s in partly:
+        out.append(f"- {s['detail']} But not everywhere: see the findings above.")
+    for c in clean_checks:
+        out.append(f"- Nothing found for: {c.lower()}.")
+    if not (good or partly or clean_checks):
+        out.append("No protective practices were recognised. That does not mean there are none.")
+    out.append("")
+
+    # 7. Improve even if passed
+    out += ["## Worth improving, even if the review passed", ""]
+    out += [f"- **{s['area']}:** {s['detail']}" for s in improvements] or ["No further suggestions."]
+    out.append("")
+
+    # 8. Where data goes
+    out += ["## Where the project sends data", ""]
+    services = [d for d in inventory if d["kind"] != "Other external host"]
+    others = [d["service"] for d in inventory if d["kind"] == "Other external host"]
+    if services:
+        out += [f"- {d['service']} ({d['kind'].lower()})" for d in services]
+        out += ["", "Each needs a written contract (POPIA s21) and, if outside South Africa, a transfer basis (s72)."]
+    else:
+        out.append("No known outside services were found in the code.")
+    if others:
+        out += ["", "Other addresses mentioned in the code (often links or downloads; check whether any of them receive "
+                "data): " + ", ".join(others) + "."]
+    out.append("")
+
+    # 9. Compliance and people checks
+    out += ["## Compliance", ""]
+    if profile and profile.present:
+        out += ["Regulations that apply to this project, from its profile: " + "; ".join(profile.applicable_regulations()) + ".", ""]
+    hits: dict[str, int] = defaultdict(int)
+    for f in gate_fs:
+        for c in clauses_for(f):
+            hits[c] += 1
+    hit_lines = [f"- {CLAUSES[c][0]} ({CLAUSES[c][1]}): {_count(n, 'related finding')}."
+                 for c, n in hits.items() if c in CLAUSES]
+    out += hit_lines or ["- No findings relate to the clauses the automated checks cover."]
+    out += ["", "### ISO standards", ""]
+    cov = standards.coverage(review)
+    for std, name in standards.STANDARD_NAMES.items():
+        rows = [c for c in cov if c["standard"] == std]
+        auto = [c for c in rows if c["treatment"] == standards.AUTOMATED]
+        bad = [c for c in auto if c["status"] in ("issues", "gap")]
+        ev = sum(1 for c in rows if c["status"] == "evidence")
+        ppl = sum(1 for c in rows if c["status"] == "people")
+        line = (f"- **{name}** ({len(rows)} clauses and controls): {len(auto)} checked in the code"
+                + (f", of which {len(bad)} need attention" if bad else ", all clear")
+                + f"; {ev} supported by this review's records; {ppl} need people and documents.")
+        out.append(line)
+        for c in bad:
+            what = f"{c['findings']} related finding{'s' if c['findings'] != 1 else ''}" if c["status"] == "issues" \
+                else "a required practice is missing"
+            out.append(f"    - {c['id']} {c['title']}: {what}.")
+    out += ["", "The technical report lists every clause and control with how it is covered."]
+    out += ["", "A code review cannot confirm these. Someone needs to:", ""]
+    out += [f"- [ ] {ref}: {text}" for ref, text in ORGANISATIONAL]
+    out.append("")
+
+    # 10. Limits
+    out += ["## What this review could not do", "",
+            "- It read the code. It did not attack or test the running system.",
+            "- Passing is not ISO 42001 certification or proof of POPIA compliance.",
+            "- Business rules (for example, whether a user can see another customer's records through the app's "
+            "own logic) need a person or a penetration test."]
+    out += [f"- {r.name} did not run ({r.detail}), so its area is not covered." for r in review.results
+            if r.status != Status.RAN and r.name not in ("npm-audit",)]
+    if profile is not None:
+        out += [f"- {p}" for p in profile.problems]
+    out.append("")
+    return "\n".join(out)

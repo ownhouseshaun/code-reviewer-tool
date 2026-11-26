@@ -1,0 +1,42 @@
+[
+ [
+  "password = \"Sup3rS3cretPassw0rd!2026\"",
+  "SECRET"
+ ],
+ [
+  "key = AKIAIOSFODNN7EXAMPLE",
+  "AWS_KEY"
+ ],
+ [
+  "Authorization: sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345",
+  "API_KEY"
+ ],
+ [
+  "contact jane.doe@tforge.co.za now",
+  "EMAIL"
+ ],
+ [
+  "call 082 555 1234",
+  "PHONE"
+ ],
+ [
+  "postgres://admin:hunter2@db.internal/app",
+  "URL_CREDENTIALS"
+ ],
+ [
+  "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+  "JWT"
+ ],
+ [
+  "SECRET_KEY=abc123realsecretvalue",
+  "SECRET"
+ ],
+ [
+  "db_password: hunter2hunter2",
+  "SECRET"
+ ],
+ [
+  "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+  "PRIVATE_KEY"
+ ]
+]

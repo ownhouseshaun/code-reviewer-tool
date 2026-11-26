@@ -1,0 +1,207 @@
+# TForge rules for JavaScript and TypeScript (React front ends, Node back ends).
+rules:
+  - id: TF-JS-EVAL
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Code built from a string and executed (eval / new Function)
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      why: If any part of the string comes from outside, an attacker runs their own code in the app.
+      fix: Remove eval; parse data with JSON.parse or use a lookup table.
+
+  - id: TF-JS-RAW-HTML
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Raw HTML inserted into the page
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: document.write(...)
+      - pattern: <$T dangerouslySetInnerHTML={...} />
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      why: Untrusted text rendered as HTML lets an attacker run script in the user's session (XSS) and steal their login.
+      fix: Render text through React normally, or sanitise with DOMPurify before inserting.
+
+  - id: TF-JS-SHELL-EXEC
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Shell command built from a variable
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec(`...${$X}...`, ...)
+          - pattern: $CP.execSync(`...${$X}...`, ...)
+          - pattern: $CP.exec($A + $B, ...)
+          - pattern: $CP.execSync($A + $B, ...)
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      why: A crafted value can run any command on the server.
+      fix: Use execFile/spawn with an argument array and no shell.
+
+  - id: TF-JS-SQL-STRING-BUILD
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data flows into an SQL string
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.body
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+          - pattern: $REQ.headers
+          - pattern: $REQ.cookies
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: quote(...)
+          - pattern: $X.escapeIdentifier(...)
+          - pattern: $X.escapeLiteral(...)
+          - pattern: format.ident(...)
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.query($Q, ...)
+          - focus-metavariable: $Q
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      why: The caller controls part of the SQL text and can read or change any data in the database.
+      fix: Use placeholders ($1, ?) and pass values separately. For identifiers, check against an allow-list and quote them.
+
+  - id: TF-JS-SQL-FROM-REQUEST
+    # Pattern-only twin of TF-JS-SQL-STRING-BUILD. Taint analysis has an internal time limit and can silently
+    # drop findings in very large functions; this catches the direct cases every time.
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data flows into an SQL string
+    pattern-either:
+      - pattern: $DB.query($REQ.body.$F, ...)
+      - pattern: $DB.query($REQ.query.$F, ...)
+      - pattern: $DB.query($REQ.params.$F, ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  const { ..., $V, ... } = $REQ.body;
+                  ...
+              - pattern-inside: |
+                  const { ..., $V, ... } = $REQ.query;
+                  ...
+              - pattern-inside: |
+                  const $V = $REQ.body.$F;
+                  ...
+              - pattern-inside: |
+                  const $V = $REQ.query.$F;
+                  ...
+          - pattern-either:
+              - pattern: $DB.query($V, ...)
+              - pattern: $DB.query(`...${$V}...`, ...)
+              - pattern: $DB.query("..." + $V, ...)
+    metadata:
+      tforge-severity: BLOCKER
+      report-as: TF-JS-SQL-STRING-BUILD
+      category: injection
+      why: The caller controls part of the SQL text and can read or change any data in the database.
+      fix: Use placeholders ($1, ?) and pass values separately. Never run SQL text taken from a request.
+
+  - id: TF-JS-CORS-ANY-ORIGIN
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: CORS allows every origin
+    pattern-either:
+      - pattern: cors()
+      - pattern: 'cors({..., origin: "*", ...})'
+      - pattern: 'cors({..., origin: true, ...})'
+      - pattern: $RES.setHeader("Access-Control-Allow-Origin", "*")
+      - pattern: $RES.header("Access-Control-Allow-Origin", "*")
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      why: Any website can call the API from a visitor's browser.
+      fix: List the allowed origins explicitly.
+
+  - id: TF-JS-TOKEN-IN-LOCALSTORAGE
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Auth token kept in localStorage
+    patterns:
+      - pattern: localStorage.setItem($K, $V)
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i).*(token|jwt|auth|apikey|api_key|bearer|sid).*
+    metadata:
+      tforge-severity: MED
+      category: authentication
+      why: Any script on the page, including one injected through XSS, can read localStorage and steal the session.
+      fix: Use a Secure, HttpOnly, SameSite cookie set by the server.
+
+  - id: TF-JS-INSECURE-RANDOM-TOKEN
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Math.random used to make an ID, token or key
+    patterns:
+      - pattern-inside: |
+          $V = <... Math.random() ...>
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*(token|secret|key|password|session|nonce).*
+      - pattern: Math.random()
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      why: Math.random is predictable, so the values can be guessed.
+      fix: Use crypto.randomUUID() or crypto.getRandomValues().
+
+  - id: TF-JS-JWT-HARDCODED-SECRET
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: JWT signed or verified with a secret written in the code
+    pattern-either:
+      - pattern: $JWT.sign($P, "...", ...)
+      - pattern: $JWT.verify($T, "...", ...)
+    metadata:
+      tforge-severity: BLOCKER
+      category: secrets
+      why: Anyone with the code can forge login tokens for any user.
+      fix: Load the secret from the secret store at start-up and fail if it is missing.
+
+  - id: TF-JS-TLS-OFF
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: TLS certificate checking turned off
+    pattern-either:
+      - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"'
+      - pattern: '{..., rejectUnauthorized: false, ...}'
+    metadata:
+      tforge-severity: HIGH
+      category: transport
+      why: Anyone on the network path can impersonate the server and read or change traffic.
+      fix: Remove it; trust the internal CA explicitly if needed.
+
+  - id: TF-JS-ROUTE-NO-AUTH
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Sensitive route has no login check
+    patterns:
+      - pattern-either:
+          - pattern: $APP.$M($PATH, async ($REQ, $RES) => {...})
+          - pattern: $APP.$M($PATH, ($REQ, $RES) => {...})
+          - pattern: $APP.$M($PATH, async function ($REQ, $RES) {...})
+          - pattern: $APP.$M($PATH, function ($REQ, $RES) {...})
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(get|post|put|patch|delete|all)$
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: (?i)^['"`]/(api/)?(db|database|sql|query|admin|users?|config|settings|secrets?|keys?|export|backup|debug|internal)(/|['"`?])
+    metadata:
+      tforge-severity: BLOCKER
+      category: authorization
+      regulations: [POPIA-19, EUAI-15]
+      why: The handler is passed straight to the router with no authentication middleware, so anyone who can reach the server can call it.
+      fix: Add the auth middleware to the route (app.post(path, requireAdmin, handler)) or apply it to the whole router.

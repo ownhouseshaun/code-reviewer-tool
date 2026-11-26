@@ -1,0 +1,236 @@
+"""Every planted flaw in the fixture must be caught, and the gate must never pass on missing coverage."""
+
+import json
+import re
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from code_reviewer import report
+from code_reviewer.cli import execute, main
+from code_reviewer.models import ScannerResult, Severity, Status
+from code_reviewer.scanners.base import Scanner
+
+FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
+
+PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST"}  # report as their twin rule
+PLANTED = {
+    "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
+    "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
+    "TF-SILENT-EXCEPT", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
+    "DEP-UNPINNED", "DEP-VULN-requests", "TF-DEBUG-ENABLED",
+    "TF-JS-EVAL", "TF-JS-RAW-HTML", "TF-JS-SHELL-EXEC", "TF-JS-SQL-STRING-BUILD", "TF-JS-CORS-ANY-ORIGIN",
+    "TF-JS-TOKEN-IN-LOCALSTORAGE", "TF-JS-INSECURE-RANDOM-TOKEN", "TF-JS-JWT-HARDCODED-SECRET", "TF-JS-TLS-OFF",
+    "DEP-NO-LOCKFILE",
+    "TF-AI-PROMPT-INJECTION", "TF-AI-PROMPT-INJECTION-JS", "TF-AI-OUTPUT-EXECUTED", "TF-AI-OUTPUT-AS-HTML",
+    "TF-PII-IN-LOGS", "TF-PII-IN-LOGS-JS", "PII-SA-ID-NUMBER", "DATA-AI-BROKER", "TF-JS-ROUTE-NO-AUTH", "TF-TELEMETRY-SDK",
+    "DATA-MULTIPLE-AI-PROVIDERS",
+}
+
+
+@pytest.fixture(scope="module")
+def fixture_review():
+    review, _ = execute(FIXTURE, "fixture", [])
+    return review
+
+
+def test_every_planted_flaw_is_found(fixture_review):
+    found = {f.rule_id for f in fixture_review.findings}
+    assert PLANTED - found == set(), f"missed: {PLANTED - found}"
+
+
+def test_secrets_are_blockers_and_masked(fixture_review):
+    secrets = [f for f in fixture_review.findings if f.category == "secrets" and f.rule_id.startswith("SECRET-")]
+    assert len(secrets) >= 2
+    assert all(f.severity == Severity.BLOCKER for f in secrets)
+    assert not any("Sup3rS3cretPassw0rd" in f.evidence for f in secrets)
+
+
+def test_fixture_fails_the_gate(fixture_review):
+    passed, _ = report.gate(fixture_review, Severity.HIGH)
+    assert not passed
+
+
+def test_no_duplicate_findings(fixture_review):
+    keys = [(f.rule_id, f.file, f.line) for f in fixture_review.findings]
+    assert len(keys) == len(set(keys))
+
+
+def test_clean_project_passes(tmp_path):
+    (tmp_path / ".gitignore").write_text(".env\n")
+    (tmp_path / "app.py").write_text("def add(a, b):\n    return a + b\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_app.py").write_text("from app import add\n\ndef test_add():\n    assert add(1, 2) == 3\n")
+    review, _ = execute(tmp_path, "clean", [])
+    passed, reasons = report.gate(review, Severity.HIGH)
+    assert passed, reasons
+
+
+def test_crashed_scanner_fails_the_gate(tmp_path, monkeypatch):
+    class Boom(Scanner):
+        name, covers = "boom", "test"
+        def scan(self, root):
+            raise RuntimeError("tool crashed")
+    r = Boom().execute(tmp_path)
+    assert r.status == Status.FAILED
+    from code_reviewer.models import Review
+    review = Review("x", "y", "z", [r, ScannerResult("secrets", "", Status.RAN), ScannerResult("semgrep", "", Status.RAN)])
+    passed, reasons = report.gate(review, Severity.HIGH)
+    assert not passed and "boom" in reasons[0]
+
+
+def test_required_scanner_missing_fails_the_gate():
+    from code_reviewer.models import Review
+    review = Review("x", "y", "z", [ScannerResult("secrets", "", Status.NOT_RUN, "not installed"),
+                                     ScannerResult("semgrep", "", Status.RAN)])
+    assert not report.gate(review, Severity.HIGH)[0]
+
+
+def test_baseline_accepts_only_valid_unexpired_entries(tmp_path):
+    (tmp_path / "app.py").write_text("import requests\nrequests.get('https://x', verify=False, timeout=3)\n")
+    first, _ = execute(tmp_path, "t", [])
+    target = next(f for f in first.findings if f.rule_id == "TF-REQUESTS-VERIFY-FALSE")
+    future = (date.today() + timedelta(days=30)).isoformat()
+    past = (date.today() - timedelta(days=1)).isoformat()
+    (tmp_path / ".code-reviewer-baseline.json").write_text(json.dumps({"accepted": [
+        {"fingerprint": target.fingerprint, "rule_id": target.rule_id, "reason": "test CA only",
+         "owner": "Shaun", "expires": future},
+        {"fingerprint": "deadbeef", "rule_id": "X", "reason": "r", "owner": "o", "expires": past},
+        {"fingerprint": "cafe", "rule_id": "Y"},
+    ]}))
+    second, notes = execute(tmp_path, "t", [])
+    assert target.fingerprint not in {f.fingerprint for f in second.findings}
+    assert len(second.accepted) == 1
+    assert any("expired" in n for n in notes) and any("missing" in n for n in notes)
+
+
+def test_policy_checks_are_not_checked_without_tforge_policies(tmp_path):
+    (tmp_path / "tforge").mkdir()
+    rows = report.policy_status(tmp_path)
+    assert rows[0][1] == Status.NOT_CHECKED
+
+
+def test_cli_writes_all_reports_and_exit_code(tmp_path):
+    code = main([str(FIXTURE), "--out", str(tmp_path)])
+    assert code == 1
+    for name in ("review-summary.md", "review-summary.html", "review-technical.md", "review-technical.html",
+                 "review.json", "review.sarif"):
+        assert (tmp_path / name).stat().st_size > 0
+    sarif = json.loads((tmp_path / "review.sarif").read_text())
+    assert sarif["runs"][0]["results"]
+
+
+def test_every_tforge_rule_has_a_planted_example():
+    import re
+    rules_dir = Path(__file__).parents[1] / "src" / "code_reviewer" / "rules" / "semgrep"
+    ids = {m for f in rules_dir.glob("*.yml") for m in re.findall(r"id: (TF-[A-Z0-9-]+)", f.read_text())}
+    assert ids - PLANTED - PLANTED_TWINS == set(), f"rules without a planted example: {ids - PLANTED}"
+
+
+def test_report_json_has_schema_version(fixture_review):
+    assert json.loads(report.to_json(fixture_review, Severity.HIGH))["schema_version"] == report.SCHEMA_VERSION
+
+
+def test_obvious_false_alarms_are_set_aside_and_listed(fixture_review):
+    flagged = {(f.file, f.line) for f in fixture_review.findings if f.rule_id.startswith("SECRET-")}
+    src = (FIXTURE / "app.py").read_text().splitlines()
+    bad_key_line = next(i for i, l in enumerate(src, 1) if '"bad-key"' in l)
+    pattern_line = next(i for i, l in enumerate(src, 1) if "BEGIN RSA PRIVATE KEY" in l)
+    assert ("app.py", bad_key_line) not in flagged and ("app.py", pattern_line) not in flagged
+    secrets = next(r for r in fixture_review.results if r.name == "secrets")
+    assert "false alarm" in secrets.detail  # set aside, but never silently
+    assert any(f.rule_id == "SECRET-aws-access-key" for f in fixture_review.findings)  # real ones still caught
+
+
+def test_safe_sql_patterns_are_not_flagged(fixture_review):
+    src = (FIXTURE / "server.js").read_text().splitlines()
+    safe_line = next(i for i, l in enumerate(src, 1) if "quote(tbl)" in l)
+    sql = [f for f in fixture_review.findings if f.rule_id == "TF-JS-SQL-STRING-BUILD"]
+    assert sql and all(f.line != safe_line for f in sql)
+
+
+def test_semgrep_findings_carry_real_code_as_evidence(fixture_review):
+    sg = [f for f in fixture_review.findings if f.tool == "semgrep"]
+    assert sg and all(f.evidence and "requires login" not in f.evidence for f in sg)
+
+
+def test_data_destinations_inventory(fixture_review):
+    inv = {d["service"] for r in fixture_review.results for d in r.inventory}
+    assert {"Anthropic", "OpenAI", "OpenRouter (AI broker)", "Analytics"} <= inv
+
+
+def test_report_has_compliance_and_checklist(fixture_review):
+    md = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "## 5. Compliance summary" in md and "POPIA s19" in md
+    assert "Checks a code review cannot do" in md and "- [ ] **POPIA s72:**" in md
+    assert "## 4. Where data goes" in md
+
+
+def _with_check_digit(first12: str) -> str:
+    """Builds a checksum-valid test number at run time, so no valid ID is ever written in this repo."""
+    from code_reviewer.scanners.hygiene import _luhn
+    return next(first12 + str(d) for d in range(10) if _luhn(first12 + str(d)))
+
+
+def test_sa_id_rule_ignores_numbers_that_fail_the_checksum(tmp_path):
+    valid = _with_check_digit("900101580008")
+    invalid = valid[:-1] + str((int(valid[-1]) + 1) % 10)
+    (tmp_path / "a.ts").write_text(f"const fake = '{invalid}';\nconst real = '{valid}';\n")
+    review, _ = execute(tmp_path, "t", [])
+    ids = [f for f in review.findings if f.rule_id == "PII-SA-ID-NUMBER"]
+    assert [f.line for f in ids] == [2] and valid not in ids[0].evidence
+
+
+def test_public_routes_are_not_flagged_as_missing_auth(fixture_review):
+    src = (FIXTURE / "server.js").read_text().splitlines()
+    health = next(i for i, l in enumerate(src, 1) if '"/health"' in l)
+    assert all(f.line != health for f in fixture_review.findings if f.rule_id == "TF-JS-ROUTE-NO-AUTH")
+
+
+def test_technical_report_shows_code_and_fixes(fixture_review):
+    md = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "```javascript" in md and "```python" in md
+    assert "**Example of the fix:**" in md and "requireAdmin" in md
+    assert ">  " in md or "> " in md  # the finding's own line is marked in the code context
+
+
+def test_reports_never_print_the_secrets_they_found(tmp_path):
+    main([str(FIXTURE), "--out", str(tmp_path), "--no-ai"])
+    planted = re.findall(r'DB_PASSWORD = "([^"]+)"', (FIXTURE / "app.py").read_text())
+    planted += re.findall(r"^SECRET_KEY=(\S+)", (FIXTURE / ".env").read_text(), re.M)
+    assert planted
+    for name in ("review-summary.md", "review-technical.md", "review.json", "review.sarif"):
+        text = (tmp_path / name).read_text()
+        assert not any(p in text for p in planted), name
+
+
+def test_prose_under_a_secret_sounding_key_is_not_a_secret(tmp_path):
+    (tmp_path / "msgs.py").write_text('MESSAGES = {\n    "secrets": "Anyone with a copy of the code could use the keys.",\n}\n')
+    review, _ = execute(tmp_path, "t", [])
+    assert not any(f.rule_id.startswith("SECRET-") for f in review.findings)
+
+
+def test_test_files_in_subfolders_count_as_tests(tmp_path):
+    (tmp_path / "svc").mkdir()
+    (tmp_path / "svc" / "app.py").write_text("def f():\n    return 1\n")
+    (tmp_path / "svc" / "test_app.py").write_text("def test_f():\n    assert True\n")
+    review, _ = execute(tmp_path, "t", [])
+    assert not any(f.rule_id == "HYG-NO-TESTS" for f in review.findings)
+
+
+def test_raw_sql_from_request_is_found_every_time(tmp_path):
+    """AEGIS showed taint analysis can silently time out in big files. The pattern twin must always fire."""
+    body = "\n".join(f"function helper{n}(a) {{ return a + {n}; }}" for n in range(300))
+    (tmp_path / "server.js").write_text(body + """
+app.post('/run', requireAdmin, async (req, res) => {
+  const { sql } = req.body;
+  const { rows } = await pool.query(sql);
+  res.json(rows);
+});
+""")
+    lines = []
+    for _ in range(3):
+        review, _ = execute(tmp_path, "t", [])
+        lines.append(sorted(f.line for f in review.findings if f.rule_id == "TF-JS-SQL-STRING-BUILD"))
+    assert lines[0] and lines.count(lines[0]) == 3, lines

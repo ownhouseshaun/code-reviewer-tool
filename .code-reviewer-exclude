@@ -1,0 +1,2 @@
+# Deliberately insecure test fixtures: scanned, but their findings are not about this project.
+tests/fixtures/

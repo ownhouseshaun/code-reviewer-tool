@@ -1,0 +1,129 @@
+"""Committed passwords, keys and tokens. Gitleaks when installed (also scans git history), else detect-secrets."""
+
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+from pathlib import Path
+
+from ..models import Finding, ScannerResult, Severity, Status
+from .base import EXCLUDED_DIRS, Scanner, find_tool, rel, run, tool_cmd
+
+WHY = (
+    "Anyone who can read the repository, or any old copy of it, can use this credential. "
+    "Deleting it in a later commit does not help: it stays in git history."
+)
+FIX = (
+    "Rotate the credential now, then move it to a secret store or an environment file outside the repo "
+    "(for example a root-only systemd EnvironmentFile). Treat deploy files such as render.yaml, "
+    "docker-compose.yml and CI configs as secret-bearing too."
+)
+
+
+def _mask(s: str) -> str:
+    s = s.strip()
+    return s[:4] + "…" + f"({len(s)} chars, masked)" if len(s) > 8 else "(masked)"
+
+
+class SecretsScanner(Scanner):
+    name = "secrets"
+    covers = "Passwords, API keys and tokens committed to the code or its git history"
+
+    def scan(self, root: Path) -> ScannerResult:
+        if find_tool("gitleaks"):
+            return self._gitleaks(root)
+        if find_tool("detect-secrets"):
+            r = self._detect_secrets(root)
+            note = "gitleaks not installed: used detect-secrets (current files only, no git history)"
+            r.detail = f"{note}; {r.detail}" if r.detail else note
+            return r
+        return ScannerResult(self.name, self.covers, Status.NOT_RUN, "neither gitleaks nor detect-secrets is installed")
+
+    def _gitleaks(self, root: Path) -> ScannerResult:
+        findings: list[Finding] = []
+        has_git = (root / ".git").exists()
+        modes = [["git", str(root)]] if has_git else []
+        modes.append(["dir", str(root)])
+        seen: set[tuple] = set()
+        for mode in modes:
+            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
+                out = tmp.name
+            cmd = [*tool_cmd("gitleaks"), *mode, "--report-format", "json", "--report-path", out,
+                   "--redact", "--no-banner", "--exit-code", "0"]
+            proc = run(cmd, root)
+            if proc.returncode not in (0, 1):
+                raise RuntimeError(proc.stderr.strip()[:300])
+            for item in json.loads(Path(out).read_text() or "[]"):
+                key = (item.get("RuleID"), item.get("File"), item.get("StartLine"))
+                if key in seen:
+                    continue
+                seen.add(key)
+                commit = item.get("Commit", "")
+                where = f" (in git history, commit {commit[:8]})" if commit else ""
+                findings.append(Finding(
+                    rule_id=f"SECRET-{item.get('RuleID', 'generic')}",
+                    severity=Severity.BLOCKER,
+                    title=f"Committed secret: {item.get('Description', 'credential')}{where}",
+                    file=rel(root, item.get("File", "")), line=item.get("StartLine"),
+                    tool="gitleaks", evidence=item.get("Match", "")[:160], why=WHY, fix=FIX,
+                    category="secrets",
+                ))
+        detail = "scanned current files and full git history" if has_git else "scanned current files (no .git folder)"
+        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+
+    def _detect_secrets(self, root: Path) -> ScannerResult:
+        exclude = "|".join(sorted(EXCLUDED_DIRS))
+        proc = run([*tool_cmd("detect-secrets"), "scan", "--all-files", "--exclude-files",
+                    rf"(^|/)({exclude})/", "."], root)
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.strip()[:300])
+        data = json.loads(proc.stdout)
+        findings, suppressed = [], []
+        for path, items in data.get("results", {}).items():
+            for item in items:
+                line_text = _line(root / path, item.get("line_number"))
+                reason = _false_positive(root / path, item, line_text)
+                if reason:
+                    suppressed.append(f"{path}:{item.get('line_number')} ({reason})")
+                    continue
+                findings.append(Finding(
+                    rule_id="SECRET-" + item["type"].lower().replace(" ", "-"),
+                    severity=Severity.BLOCKER,
+                    title=f"Committed secret: {item['type']}",
+                    file=path, line=item.get("line_number"), tool="detect-secrets",
+                    evidence=_mask(line_text), why=WHY, fix=FIX, category="secrets",
+                ))
+        detail = f"{len(suppressed)} likely false alarm(s) set aside: {'; '.join(suppressed)}" if suppressed else ""
+        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+
+
+PLACEHOLDERS = re.compile(r"(?i)^(bad|fake|dummy|test|example|sample|changeme|placeholder|xxx+|your[-_]?|<|\$\{|\{\{|os\.environ|process\.env)")
+
+
+def _false_positive(path: Path, item: dict, line: str) -> str:
+    """Only obvious non-secrets are set aside, and every one is listed in the report."""
+    kind = item.get("type", "")
+    if kind == "Private Key":
+        # A real key has its base64 body on the following lines; a detection regex or docs do not.
+        try:
+            lines = path.read_text(errors="replace").splitlines()
+            nxt = lines[item.get("line_number", 1)] if item.get("line_number", 0) < len(lines) else ""
+        except OSError:
+            return ""
+        if not re.fullmatch(r"[A-Za-z0-9+/=]{40,}", nxt.strip()):
+            return "key header with no key body, e.g. a detection pattern"
+    if kind == "Secret Keyword":
+        values = re.findall(r"[=:]\s*[\"']([^\"']*)[\"']", line)
+        if values and all(len(v) < 8 or PLACEHOLDERS.match(v) for v in values):
+            return f"placeholder value {values[0]!r}"
+        if values and all(len(v.split()) >= 4 for v in values):
+            return "the value is a sentence of text, not a credential"
+    return ""
+
+
+def _line(path: Path, n: int | None) -> str:
+    try:
+        return path.read_text(errors="replace").splitlines()[(n or 1) - 1]
+    except (OSError, IndexError):
+        return ""
