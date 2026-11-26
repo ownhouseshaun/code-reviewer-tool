@@ -1,7 +1,7 @@
 # code-reviewer
 
 One command that reviews any TForge project for security holes, leaked secrets, vulnerable libraries,
-data protection and AI-governance gaps, and gives a **PASS** or **FAIL**. The report follows the layout
+data protection and AI-governance gaps, and gives a clear result: **Ready to release**, **Not ready yet** (high issues to fix or give an owner), **Blocked** (critical issues) or **Incomplete** (a check could not run). The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
 Status: **0.7.0**: the command, an installed app (Windows, macOS, Linux) and a web app, all on one engine. See [docs/apps.md](docs/apps.md). Plan: *Code Review Reviewer: Research and Plan*.
@@ -78,7 +78,7 @@ approved, and extra sensitive routes. See [docs/profile.md](docs/profile.md).
 | privacy rules | Personal data or credentials in logs, telemetry SDKs | semgrep |
 
 Every report also has a **compliance summary** (findings mapped to POPIA, the EU AI Act and every clause and
-Annex A control of ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015) and a list of **checks a code review cannot do**, so a PASS is never
+Annex A control of ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015) and a list of **checks a code review cannot do**, so a "Ready to release" result is never
 mistaken for compliance.
 
 ## AI review (optional)

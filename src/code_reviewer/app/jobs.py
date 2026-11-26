@@ -99,7 +99,8 @@ class Worker:
             self.store.touch(job.pid)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,
-                "ai": outcome.ai_status, "stage": outcome.stage, "draft": bool(outcome.draft)})
+                "ai": outcome.ai_status, "stage": outcome.stage, "draft": bool(outcome.draft),
+                "verdict": outcome.verdict, "groups": outcome.groups})
         finally:
             if job.kind == "zip":
                 Path(job.value).unlink(missing_ok=True)

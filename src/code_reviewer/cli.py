@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
                              m.startswith("AI dry run") else None)
 
     c = outcome.counts
-    print(f"code-reviewer: {'PASS' if outcome.passed else 'FAIL'}  "
+    print(f"code-reviewer: {outcome.verdict['title'].upper()}  "
           + "  ".join(f"{k} {c[k]}" for k in ("BLOCKER", "HIGH", "MED", "LOW")))
     for r in outcome.reasons:
         print(f"  - {r}")

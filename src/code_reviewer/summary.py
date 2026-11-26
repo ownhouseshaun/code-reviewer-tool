@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from . import report
 from .models import Finding, Review, Severity, Status
 from . import standards
 from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
@@ -16,7 +17,7 @@ from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
 # What each kind of finding means for the business, in one plain sentence.
 THREATS = {
     "secrets": "Anyone who gets a copy of the code could use the project's passwords and keys.",
-    "injection": "An attacker could run their own database queries or commands on the server.",
+    "injection": "An attacker could make the app run their own code, queries or commands.",
     "authorization": "People could reach data or functions without logging in or without permission.",
     "authentication": "Accounts and logins could be guessed, stolen or taken over.",
     "cryptography": "Data that looks protected could be read by anyone who gets hold of it.",
@@ -111,16 +112,15 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
 
     # 1. Verdict in plain words
     out += ["## The result", ""]
+    counts = {s.name: sum(f.severity == s for f in gate_fs) for s in Severity}
+    v = report.verdict(passed, reasons, counts, fail_at)
+    out.append(f"**{v['title']}.** {v['line']}")
+    kinds = report.groups(gate_fs, fail_at)
+    if kinds:
+        out += ["", "What they are: " + "; ".join(f"{n} {name}" for n, name in kinds) + "."]
     if passed:
-        out.append(f"**PASSED.** No problem serious enough to stop a release was found. "
-                   f"{_count(len(should), 'issue')} should still be fixed soon and {_count(len(minor), 'smaller issue')} are worth fixing.")
-    else:
-        why = []
-        if must:
-            why.append(f"{_count(len(must), 'problem')} must be fixed before this can be released")
-        if any("scanner" in r for r in reasons):
-            why.append("some checks could not run, so the review cannot vouch for those areas")
-        out.append(f"**FAILED.** {'; '.join(why).capitalize()}.")
+        out += ["", f"{_count(len(should), 'issue')} should still be fixed soon and "
+                    f"{_count(len(minor), 'smaller issue')} are worth fixing."]
     out.append("")
     if ai_only:
         out += [f"The AI review also raised {_count(len(ai_only), 'possible issue')} for a person to confirm. "

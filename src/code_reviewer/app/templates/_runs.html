@@ -2,7 +2,7 @@
 {% for r in runs %}<tr>
   <td><a href="/runs/{{ r.id }}">{{ r.started|local }}</a></td><td>{{ names.get(r.project, r.project) }}</td>
   <td class="muted">{{ r.source[:60] }}</td>
-  <td>{% if r.state == 'done' %}<span class="pill {{ 'pass' if r.outcome.passed else 'fail' }}">{{ 'PASS' if r.outcome.passed else 'FAIL' }}</span>
+  <td>{% if r.state == 'done' %}{% set v = verdict_of(r.outcome) %}<span class="pill {{ v.colour }}">{{ v.title }}</span>
       {% elif r.state == 'error' %}<span class="pill warn">could not run</span>{% else %}<span class="pill warn">{{ r.state }}</span>{% endif %}</td>
   {% if can_delete %}<td>{% if r.state not in ['queued', 'running'] %}<a class="del" href="/runs/{{ r.id }}/delete">Delete</a>{% endif %}</td>{% endif %}
 </tr>{% endfor %}
