@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5 (2026-11-26)
+- Fixed wording: "What they are" said "AI providers or models the profile has not approved" and "outside services
+  the profile has not approved" for every AI or data-sharing finding, even when the approved lists were empty and
+  nothing had been checked against them. Only real approval findings use those words now. Others read "data sent
+  to outside services" (e.g. several AI providers), "AI use the profile does not declare" or "AI use to record or
+  check". The summary's AI threat line no longer says "not approved" either.
+
 ## 0.8.4 (2026-11-26)
 - The command shows its progress as it goes (each check as it finishes, with the time taken), and every two minutes
   names any check still running. Before, it printed nothing until the end, so a long review looked frozen. The web

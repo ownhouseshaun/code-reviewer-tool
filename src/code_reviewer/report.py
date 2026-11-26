@@ -41,8 +41,8 @@ def gate(review: Review, fail_at: Severity) -> tuple[bool, list[str]]:
 # What a group of release-stopping findings is, in a few plain words (for the result line and the app).
 GROUP_NAMES = {
     "dependencies": "outdated libraries with known vulnerabilities", "secrets": "passwords or keys in the code",
-    "ai-provider": "AI providers or models the profile has not approved",
-    "data-egress": "outside services the profile has not approved", "injection": "code an attacker could abuse",
+    "ai-provider": "AI use to record or check", "data-egress": "data sent to outside services",
+    "injection": "code an attacker could abuse",
     "authorization": "missing login or permission checks", "authentication": "login weaknesses",
     "privacy": "personal information handling", "cryptography": "weak encryption or randomness",
     "transport": "connections without certificate checks", "configuration": "unsafe settings",
@@ -79,12 +79,24 @@ def verdict(passed: bool, reasons: list[str], counts: dict[str, int], fail_at: S
     return {"key": key, "title": title, "colour": colour, "line": line}
 
 
+# Only these findings mean "the profile did not approve it". Other AI and data-sharing findings (several AI
+# providers, undeclared AI use, a broker) are reported even when the approved lists are empty.
+UNAPPROVED = {"PROFILE-UNAPPROVED-AI-PROVIDER": "AI providers or models the profile has not approved",
+              "PROFILE-UNAPPROVED-MODEL": "AI providers or models the profile has not approved",
+              "PROFILE-UNAPPROVED-SERVICE": "outside services the profile has not approved",
+              "PROFILE-AI-UNDECLARED": "AI use the profile does not declare"}
+
+
+def _group_name(f) -> str:
+    return UNAPPROVED.get(f.rule_id) or GROUP_NAMES.get(f.category, "other issues")
+
+
 def groups(findings: list, fail_at: Severity) -> list[tuple[int, str]]:
     """Release-stopping findings counted by kind, largest first: 'what are these issues?' in one line."""
     tally: dict[str, int] = {}
     for f in findings:
         if f.severity >= fail_at and f.tool != "ai-review":
-            name = GROUP_NAMES.get(f.category, "other issues")
+            name = _group_name(f)
             tally[name] = tally.get(name, 0) + 1
     return sorted(((n, name) for name, n in tally.items()), reverse=True)
 

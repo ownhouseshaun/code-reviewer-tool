@@ -438,3 +438,15 @@ def test_heartbeat_names_checks_still_running():
     finally:
         engine.default_scanners = orig
     assert any(l.startswith("  still running: slow-check") for l in lines)
+
+
+def test_issue_groups_only_say_not_approved_for_approval_findings():
+    """With empty approved lists nothing is 'not approved'; several providers is a data-sharing issue."""
+    from code_reviewer.models import Finding
+    fs = [Finding("DATA-MULTIPLE-AI-PROVIDERS", Severity.HIGH, "t", "a", None, "built-in", category="data-egress"),
+          Finding("PROFILE-UNAPPROVED-SERVICE", Severity.HIGH, "t", "a", None, "built-in", category="data-egress"),
+          Finding("PROFILE-AI-UNDECLARED", Severity.HIGH, "t", "a", None, "built-in", category="ai-provider")]
+    names = [n for _, n in report.groups(fs, Severity.HIGH)]
+    assert "data sent to outside services" in names
+    assert "outside services the profile has not approved" in names
+    assert "AI use the profile does not declare" in names

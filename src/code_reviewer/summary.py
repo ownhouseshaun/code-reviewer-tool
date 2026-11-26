@@ -24,7 +24,8 @@ THREATS = {
     "transport": "Traffic could be intercepted and read or changed on its way.",
     "privacy": "Personal information could leak, which is a POPIA breach.",
     "data-egress": "Data could go to companies without the contracts POPIA requires.",
-    "ai-provider": "Prompts, which often contain personal information, could go to AI companies that are not approved.",
+    "ai-provider": "Prompts, which often contain personal information, could go to AI companies without a checked "
+                   "contract or approval.",
     "ai-risk": "The AI features could be manipulated into leaking data or doing things they shouldn't.",
     "ai-suggestion": "The AI review raised a possible issue that a person should confirm.",
     "dependencies": "Third-party code the project relies on has publicly known security holes.",
