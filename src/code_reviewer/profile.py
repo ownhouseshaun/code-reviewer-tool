@@ -72,10 +72,10 @@ QUESTIONS = [
     ("cards", "Card payments? [y/n]", "n"),
     ("regions", "Where are its users? (comma list, e.g. ZA, EU)", "ZA"),
     ("uses_ai", "Does it use AI? [y/n]", "y"),
-    ("providers", "Approved AI providers (comma list)", "Anthropic"),
-    ("models", "Approved AI models (comma list)", "claude-opus-5-5"),
+    ("providers", "Approved AI providers (comma list)", ""),
+    ("models", "Approved AI models (comma list)", ""),
     ("ai_review", "Allow redacted code to be sent to Claude for the AI review? [y/n]", "y"),
-    ("services", "Approved outside services (comma list, can be empty)", "Anthropic"),
+    ("services", "Approved outside services (comma list, can be empty)", ""),
 ]
 
 
@@ -152,10 +152,15 @@ def load(root: Path) -> Profile:
     p.data = raw.get("data") or {}
     p.regions = _as_list(raw.get("regions", ["ZA"]))
     p.ai = raw.get("ai") or {}
+    # An empty list means "not decided yet", not "nothing allowed": the check stays off and the profile says so,
+    # instead of flagging every provider or model in the code.
     for k in ("approved_providers", "approved_models"):
         if k in p.ai:
             p.ai[k] = _as_list(p.ai[k])
-    p.approved_services = _as_list(raw["approved_services"]) if "approved_services" in raw else None
+            if not p.ai[k]:
+                del p.ai[k]
+                p.problems.append(f"ai.{k} is empty, so that check is off until the owner fills it in.")
+    p.approved_services = _as_list(raw["approved_services"]) if raw.get("approved_services") else None
     p.sensitive_routes = _as_list(raw.get("sensitive_routes"))
     p.notes = str(raw.get("notes") or "")
     if p.stage not in ("new", "existing"):

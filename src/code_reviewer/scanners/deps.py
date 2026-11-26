@@ -97,6 +97,12 @@ class NpmAuditScanner(Scanner):
     def applies(self, root: Path) -> bool:
         return any(p.name == "package-lock.json" for p in iter_files(root))
 
+    def not_applicable_reason(self, root: Path) -> str:
+        other = sorted({p.name for p in iter_files(root) if p.name in ("pnpm-lock.yaml", "yarn.lock", "bun.lockb")})
+        if other:
+            return f"the project uses {', '.join(other)}, which npm audit cannot read; Trivy checks it instead"
+        return "not applicable to this project"
+
     def scan(self, root: Path) -> ScannerResult:
         findings = []
         for lock in (p for p in iter_files(root) if p.name == "package-lock.json"):
@@ -112,6 +118,22 @@ class NpmAuditScanner(Scanner):
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
 
 
+def _vt(v: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.+-]", v.strip())[:4])
+
+
+def _fix_version(installed: str, fixed: list[str]) -> str:
+    """The lowest version on the installed line that fixes every listed vulnerability."""
+    major = installed.split(".")[0]
+    need = []
+    for f in fixed:
+        opts = [o.strip() for o in f.split(",") if o.strip()]
+        same = [o for o in opts if o.split(".")[0] == major]
+        if same or opts:
+            need.append(min(same, key=_vt) if same else min(opts, key=_vt))
+    return max(need, key=_vt) if need else "a fixed version"
+
+
 class TrivyScanner(Scanner):
     name = "trivy"
     covers = "Dependency vulnerabilities in all languages, Dockerfile/compose/IaC misconfiguration, licences"
@@ -125,13 +147,23 @@ class TrivyScanner(Scanner):
         findings = []
         for res in json.loads(proc.stdout).get("Results", []):
             target = res.get("Target", "")
+            # One finding per package version, listing every vulnerability in it. A lock file often holds the same
+            # package at the same version several times; that is one upgrade, not several problems.
+            groups: dict[tuple[str, str], dict[str, dict]] = {}
             for v in res.get("Vulnerabilities") or []:
+                groups.setdefault((v["PkgName"], v.get("InstalledVersion", "")), {}).setdefault(v["VulnerabilityID"], v)
+            for (pkg, ver), vulns in groups.items():
+                items = sorted(vulns.values(), key=lambda v: -Severity.parse(v.get("Severity", "MEDIUM")))
+                worst = Severity.parse(items[0].get("Severity", "MEDIUM"))
+                title = (f"{pkg} {ver}: {items[0].get('Title', items[0]['VulnerabilityID'])}" if len(items) == 1 else
+                         f"{pkg} {ver}: {len(items)} known vulnerabilities, worst: {items[0].get('Title', items[0]['VulnerabilityID'])}")
                 findings.append(Finding(
-                    rule_id=v["VulnerabilityID"], severity=Severity.parse(v.get("Severity", "MEDIUM")),
-                    title=f"{v['PkgName']} {v.get('InstalledVersion', '')}: {v.get('Title', v['VulnerabilityID'])}",
-                    file=target, line=None, tool="trivy", evidence=v["PkgName"],
-                    fix=f"Upgrade to {v.get('FixedVersion') or 'a fixed version'}.",
-                    category="dependencies", references=[v.get("PrimaryURL", "")],
+                    rule_id=f"DEP-{pkg}@{ver}", severity=worst, title=title, file=target, line=None, tool="trivy",
+                    evidence="; ".join(f"{v['VulnerabilityID']} ({v.get('Severity', '?')}): {v.get('Title', '')}"[:160]
+                                       for v in items),
+                    fix=f"Upgrade {pkg} to {_fix_version(ver, [v.get('FixedVersion') or '' for v in items])} or later "
+                        "(clears all of the vulnerabilities listed).",
+                    category="dependencies", references=[v.get("PrimaryURL", "") for v in items][:5],
                 ))
             for m in res.get("Misconfigurations") or []:
                 if m.get("Status") == "PASS":

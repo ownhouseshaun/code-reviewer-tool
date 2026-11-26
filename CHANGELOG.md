@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.1 (2026-11-26)
+Fixes from the first ATLAS review (a large TypeScript monorepo): fewer false alarms and no duplicate entries.
+- One finding per package version for known vulnerabilities, listing every CVE and the one version that fixes them
+  all (a lock file can hold the same package several times).
+- One finding per unapproved AI model, listing where it appears. Only real model names count: product, package and
+  route names such as `claude-code`, `deepseek-harness-sdk` or `deepseek-official` are not models.
+- Approved providers, models and services are never assumed: new projects start with them empty, and an empty list
+  turns that check off (the profile says so) instead of flagging everything.
+- A workspace lock file at the top of a monorepo covers every package under it.
+- Recorded test snapshots and fixtures are not "data dumps" unless they hold real-looking personal details.
+- Findings in test code are noted at LOW and never fail a review on their own (secrets excepted); Python asserts in
+  tests are not reported.
+- The shell rule only flags `child_process` calls, not a database's `db.exec(sql)`; the raw-HTML rule ignores fixed
+  text such as `innerHTML = ''`.
+- File-name-to-hash manifests (`api-gateway.md: <hash>`) are set aside as not secrets, and listed.
+- Redaction no longer hides hyphenated names (dates, file names, package names) in reports.
+- DeepSeek, Perplexity, Exa, E2B and telemetry hosts are recognised in "Where data goes"; placeholder hosts
+  (.invalid, .test, .example) are ignored.
+- The summary groups repeats of the same check into one line with a count. Large files are one entry.
+- npm audit explains when a project uses pnpm or yarn (Trivy checks those lock files instead).
+
 ## 0.7.0 (2026-11-26)
 - Three ways to run one engine: the command, an installed app (Windows, macOS, Linux) and a web app.
   `engine.run_review()` is shared, so all three give the same result (checked: identical findings from the

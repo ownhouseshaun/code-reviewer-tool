@@ -47,8 +47,8 @@ def default_profile_text(name: str) -> str:
     return profile_mod.render({
         "name": name, "owner": "", "description": "", "stage": "existing", "exposure": "internal",
         "users": "staff", "personal": "y", "special": "n", "children": "n", "financial": "n", "cards": "n",
-        "regions": "ZA", "uses_ai": "y", "providers": "Anthropic", "models": "claude-opus-5-5",
-        "ai_review": "n", "services": "Anthropic"})
+        "regions": "ZA", "uses_ai": "y", "providers": "", "models": "",
+        "ai_review": "n", "services": ""})  # approved lists are the owner's decision, never assumed
 
 
 def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secure_cookies: bool = False) -> FastAPI:

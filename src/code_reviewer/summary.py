@@ -67,6 +67,25 @@ def _where(f: Finding) -> str:
     return f"{f.file}, line {f.line}" if f.line else f.file
 
 
+def _grouped(items: list[Finding]) -> list[tuple[Finding, list[Finding]]]:
+    """Repeats of the same check become one line with a count, so the summary stays readable."""
+    groups: dict[str, list[Finding]] = {}
+    for f in items:
+        groups.setdefault(f.rule_id, []).append(f)
+    return [(g[0], g) for g in groups.values()]
+
+
+def _where_all(group: list[Finding]) -> str:
+    if len(group) == 1:
+        return _where(group[0])
+    files = list(dict.fromkeys(f.file for f in group))
+    return f"{len(group)} places, e.g. " + ", ".join(files[:3]) + (" ..." if len(files) > 3 else "")
+
+
+def _title_all(group: list[Finding]) -> str:
+    return group[0].title if len({f.title for f in group}) == 1 else f"{group[0].title}, and {len(group) - 1} similar"
+
+
 def _count(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -111,8 +130,8 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     out += ["## What must be fixed", ""]
     if must:
         out += ["| # | Problem | Where | Why it matters |", "|---|---|---|---|"]
-        for i, f in enumerate(must, 1):
-            out.append(f"| {i} | {f.title} | {_where(f)} | {THREATS.get(f.category, f.why)} |")
+        for i, (f, group) in enumerate(_grouped(must), 1):
+            out.append(f"| {i} | {_title_all(group)} | {_where_all(group)} | {THREATS.get(f.category, f.why)} |")
         out += ["", "The technical report gives the code involved and the fix for each one."]
     else:
         out.append("Nothing.")
@@ -135,8 +154,8 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     # 4. Should fix / check
     out += ["## What should be fixed or checked", ""]
     if should or minor:
-        for f in should:
-            out.append(f"- {PLAIN_SEVERITY[f.severity]}: {f.title} ({_where(f)}).")
+        for f, group in _grouped(should):
+            out.append(f"- {PLAIN_SEVERITY[f.severity]}: {_title_all(group)} ({_where_all(group)}).")
         if minor:
             out.append(f"- {_count(len(minor), 'smaller issue')} worth fixing are listed in the technical report.")
     needs_human = [f for f in fs if f.ai_note and f.ai_note["verdict"] == "needs_human"]

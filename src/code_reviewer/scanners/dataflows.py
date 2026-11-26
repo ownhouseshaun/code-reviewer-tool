@@ -24,6 +24,11 @@ KNOWN = [
     (r"openai", "OpenAI", "AI provider"),
     (r"openrouter", "OpenRouter (AI broker)", "AI provider"),
     (r"groq", "Groq", "AI provider"),
+    (r"deepseeksvc\.com", "DeepSeek telemetry", "Telemetry"),
+    (r"deepseek\.com|^@?deepseek", "DeepSeek", "AI provider"),
+    (r"perplexity\.ai|perplexity", "Perplexity", "AI provider"),
+    (r"api\.exa\.ai|exa-js|^exa_py", "Exa (web search API)", "Search service"),
+    (r"e2b\.dev|^@?e2b", "E2B (code sandbox)", "Cloud service"),
     (r"generativelanguage\.googleapis|google[.-]generativeai|@google/genai|vertexai", "Google AI", "AI provider"),
     (r"mistral", "Mistral", "AI provider"),
     (r"cohere", "Cohere", "AI provider"),
@@ -51,13 +56,15 @@ IGNORE_HOST = re.compile(r"(^|\.)(example\.(com|org|net)|w3\.org|schema\.org|jso
                          r"mozilla\.org|python\.org|npmjs\.(com|org)|pypi\.org|readthedocs\.io|"
                          r"github\.com|githubusercontent\.com|shields\.io|creativecommons\.org|apache\.org|"
                          r"opensource\.org|semver\.org|ietf\.org|wikipedia\.org|fonts\.googleapis\.com|fonts\.gstatic\.com|"
-                         r"cdnjs\.cloudflare\.com|unpkg\.com|jsdelivr\.net|localhost)$", re.I)
+                         r"cdnjs\.cloudflare\.com|unpkg\.com|jsdelivr\.net|localhost|"
+                         r"[a-z0-9-]+\.(invalid|test|example|localhost)|yourcompany\.com|nodejs\.org)$", re.I)
 PY_IMPORT = re.compile(r"^\s*(?:import|from)\s+([a-zA-Z0-9_.]+)", re.M)
 JS_IMPORT = re.compile(r"""(?:from\s+|require\()\s*['"]([@a-zA-Z0-9_./-]+)['"]""")
 
 
 def _is_test(path: str) -> bool:
-    return bool(re.search(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$", path))
+    return bool(re.search(r"(^|/)(tests?|__tests__|spec|e2e|__snapshots__)/|(^|/)test_[^/]*$|_test\.[a-z]+$|"
+                          r"\.(test|spec|e2e)\.[a-z]+$", path))
 
 
 def _is_internal(host: str) -> bool:
@@ -161,9 +168,17 @@ class DataFlowScanner(Scanner):
 
 
 PROFILE_NAME = ".code-reviewer.yml"
-MODEL_ID = re.compile(r"""["'`]((?:[a-z-]+/)?(?:claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+|o[134](?:-mini|-pro)?|gemini-[a-z0-9.-]+|"""
-                      r"""llama[a-z0-9.-]*|mistral-[a-z0-9.-]+|mixtral-[a-z0-9.-]+|deepseek-[a-z0-9.-]+|"""
-                      r"""command-r[a-z0-9.-]*|grok-[a-z0-9.-]+|whisper-[a-z0-9.-]+))["'`]""", re.I)
+# Real model names only: a family followed by a version or size word. "claude-code", "deepseek-harness-sdk" and
+# "deepseek-official" are products, packages and route names, not models.
+MODEL_ID = re.compile(r"""["'`]((?:(?:openai|anthropic|google|meta-llama|mistralai|deepseek|deepseek-ai)/)?(?:"""
+                      r"""claude-(?:opus|sonnet|haiku|instant|[0-9])[a-z0-9.-]*|"""
+                      r"""gpt-(?:[0-9]|oss)[a-z0-9.-]*|o[134](?:-mini|-pro)?|"""
+                      r"""gemini-(?:[0-9]|pro|flash|ultra|nano)[a-z0-9.-]*|"""
+                      r"""llama-?[0-9][a-z0-9.-]*|"""
+                      r"""(?:mistral|mixtral|codestral|ministral)-(?:large|medium|small|tiny|nemo|saba|[0-9])[a-z0-9.-]*|"""
+                      r"""deepseek-(?:chat|reasoner|coder|r[0-9]|v[0-9]|vl|math|prover|llm)[a-z0-9.-]*|"""
+                      r"""command-r[a-z0-9.-]*|grok-[0-9][a-z0-9.-]*|whisper-[0-9][a-z0-9.-]*))["'`]""", re.I)
+NOT_A_MODEL = re.compile(r"\.(md|json|ya?ml|toml|txt|py|ts|js|exe|bin)$|-(sdk|runtime|harness|client|api|bin)\b", re.I)
 DOMAIN_LIKE = re.compile(r"\.(com|ai|io|net|org|co|dev|app)$", re.I)  # llama-api.com is a web address, not a model
 CODE_ONLY = (".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".go", ".java", ".cs", ".rb", ".php",
              ".yaml", ".yml", ".json", ".toml")
@@ -220,19 +235,24 @@ def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
                 for m in MODEL_ID.finditer(line):
                     model = m.group(1)
                     bare = model.split("/")[-1]
-                    if DOMAIN_LIKE.search(model) or any(_norm(bare) == _norm(a) for a in models):
+                    if DOMAIN_LIKE.search(model) or NOT_A_MODEL.search(model) or \
+                            any(_norm(bare) == _norm(a) for a in models):
                         continue
                     if model not in {x[1] for x in per_file.get(r, [])}:
                         per_file.setdefault(r, []).append((n, model, line.strip()))
-        # One finding per file: a list of eight model names is one decision, not eight problems.
+        # One finding per model, listing every place it appears: the decision is "is this model allowed?",
+        # and that is made once, not once per file.
+        per_model: dict[str, list[tuple[str, int]]] = {}
         for r, hits in per_file.items():
-            names = [h[1] for h in hits]
+            for n, model, _ in hits:
+                per_model.setdefault(model.lower(), []).append((r, n))
+        for model, places in sorted(per_model.items()):
             out.append(Finding(
                 "PROFILE-UNAPPROVED-MODEL", Severity.HIGH,
-                (f"AI model not approved for this project: {names[0]}" if len(names) == 1 else
-                 f"{len(names)} AI models not approved for this project: {', '.join(names[:4])}"
-                 + (f" and {len(names) - 4} more" if len(names) > 4 else "")),
-                r, hits[0][0], "built-in", evidence="; ".join(f"line {n}: {mdl}" for n, mdl, _ in hits)[:300],
+                f"AI model not approved for this project: {model}"
+                + (f" (named in {len(places)} places)" if len(places) > 1 else ""),
+                places[0][0], places[0][1], "built-in",
+                evidence="; ".join(f"{r}:{n}" for r, n in places[:6]) + (" ..." if len(places) > 6 else ""),
                 why=f"The project profile allows only {', '.join(models)}. Code that names another model "
                     "can send prompts to it, often through a different provider.",
                 fix="Use an approved model, or add the models that should be allowed to ai.approved_models with the "

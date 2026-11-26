@@ -141,6 +141,22 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
         if r.name == "bandit":
             r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT
                           and not any(f.file == fl and abs((f.line or 0) - ln) <= 3 for fl, ln in tf_lines)]
+    # Test code does not ship. Risky patterns there (eval in a test, Math.random for a test ID, asserts) are noted
+    # at LOW so they never fail a review on their own. Secrets are the exception: a real key in a test still leaks.
+    from .scanners.dataflows import _is_test
+    for r in results:
+        if r.name not in ("semgrep", "bandit"):
+            continue
+        kept_findings = []
+        for f in r.findings:
+            if _is_test(f.file):
+                if f.rule_id == "BANDIT-B101":
+                    continue  # asserts are how Python tests work
+                if f.category != "secrets" and f.severity > Severity.LOW:
+                    f.severity = Severity.LOW
+                    f.title = f"{f.title} (test code)"
+            kept_findings.append(f)
+        r.findings = kept_findings
     # Some tools walk folders themselves; drop anything they found in code-reviewer's own report folders.
     report_dirs = [str(m.parent.relative_to(root)) for m in root.rglob(OUTPUT_MARKER)]
     if report_dirs:

@@ -17,11 +17,15 @@ rules:
     languages: [javascript, typescript]
     severity: WARNING
     message: Raw HTML inserted into the page
-    pattern-either:
-      - pattern: $EL.innerHTML = $X
-      - pattern: $EL.outerHTML = $X
-      - pattern: document.write(...)
-      - pattern: <$T dangerouslySetInnerHTML={...} />
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: document.write(...)
+          - pattern: <$T dangerouslySetInnerHTML={...} />
+      # Fixed text written by the code itself (clearing a node, a static template) cannot carry an attack.
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
     metadata:
       tforge-severity: HIGH
       category: injection
@@ -32,12 +36,42 @@ rules:
     languages: [javascript, typescript]
     severity: ERROR
     message: Shell command built from a variable
-    patterns:
-      - pattern-either:
-          - pattern: $CP.exec(`...${$X}...`, ...)
-          - pattern: $CP.execSync(`...${$X}...`, ...)
-          - pattern: $CP.exec($A + $B, ...)
-          - pattern: $CP.execSync($A + $B, ...)
+    # Only child_process shells. A database's db.exec(sql) is SQL, not a shell command.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec(`...${$X}...`, ...)
+              - pattern: $CP.execSync(`...${$X}...`, ...)
+              - pattern: $CP.exec($A + $B, ...)
+              - pattern: $CP.execSync($A + $B, ...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(cp|child_?process|childProcess|proc|shell|subprocess)$
+      - patterns:
+          - pattern-either:
+              - pattern: exec(`...${$X}...`, ...)
+              - pattern: execSync(`...${$X}...`, ...)
+              - pattern: exec($A + $B, ...)
+              - pattern: execSync($A + $B, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., exec, ... } from 'child_process'
+                  ...
+              - pattern-inside: |
+                  import { ..., execSync, ... } from 'child_process'
+                  ...
+              - pattern-inside: |
+                  import { ..., exec, ... } from 'node:child_process'
+                  ...
+              - pattern-inside: |
+                  import { ..., execSync, ... } from 'node:child_process'
+                  ...
+              - pattern-inside: |
+                  const { ..., exec, ... } = require('child_process')
+                  ...
+              - pattern-inside: |
+                  const { ..., execSync, ... } = require('child_process')
+                  ...
     metadata:
       tforge-severity: BLOCKER
       category: injection

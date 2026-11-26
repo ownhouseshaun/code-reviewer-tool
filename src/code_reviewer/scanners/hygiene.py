@@ -63,16 +63,23 @@ class HygieneScanner(Scanner):
                 fix="Start with tests for the riskiest code: login, permissions, the AI provider guard.",
                 category="quality"))
 
+        large = []
         for p in code:
             try:
                 n = sum(1 for _ in p.open(errors="replace"))
             except OSError:
                 continue
-            if n > LARGE_FILE_LINES:
-                f.append(Finding(
-                    "HYG-LARGE-FILE", Severity.LOW, f"{n:,} lines in one file", rel(root, p), None, "built-in",
-                    why="Very large files mix concerns and are hard to review properly.",
-                    fix="Split data access, business logic and UI into separate modules.", category="quality"))
+            if n > LARGE_FILE_LINES and not TEST_OR_SEED.search(rel(root, p)):
+                large.append((n, rel(root, p)))
+        if large:  # one entry for the whole project: it is one maintainability point, not one per file
+            large.sort(reverse=True)
+            f.append(Finding(
+                "HYG-LARGE-FILE", Severity.LOW,
+                f"{len(large)} file(s) over {LARGE_FILE_LINES:,} lines" if len(large) > 1 else f"{large[0][0]:,} lines in one file",
+                large[0][1], None, "built-in",
+                evidence="; ".join(f"{r} ({n:,} lines)" for n, r in large[:8]) + (" ..." if len(large) > 8 else ""),
+                why="Very large files mix concerns and are hard to review properly.",
+                fix="Split data access, business logic and UI into separate modules.", category="quality"))
 
         for p in files:
             if p.suffix.lower() in NO_TEXT:
@@ -96,8 +103,11 @@ class HygieneScanner(Scanner):
         f += _data_files(root, files)
 
         locks = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "npm-shrinkwrap.json"}
+        root_r = root.resolve()
         for pkg in (p for p in files if p.name == "package.json"):
-            if not any((pkg.parent / l).exists() for l in locks):
+            # A workspace (monorepo) has one lock file at the top that covers every package under it.
+            parents = [d for d in [pkg.parent.resolve(), *pkg.parent.resolve().parents] if d == root_r or root_r in d.parents]
+            if not any((d / l).exists() for d in parents for l in locks):
                 f.append(Finding(
                     "DEP-NO-LOCKFILE", Severity.MED, "JavaScript dependencies have no lock file",
                     rel(root, pkg), None, "built-in", evidence=rel(root, pkg),
@@ -122,8 +132,9 @@ EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
 SAFE_EMAIL_DOMAIN = re.compile(r"(?i)@([\w-]+\.)*(example\.(com|org|net)|test|invalid|localhost|example)$|"
                                r"@(noreply|no-reply)\.|@users\.noreply\.github\.com$")
 DUMP_SUFFIXES = (".sql", ".dump", ".bak", ".sqlite", ".sqlite3", ".db", ".csv", ".xlsx", ".xls", ".parquet", ".jsonl")
-TEST_OR_SEED = re.compile(r"(?i)(^|/)(tests?|__tests__|spec|fixtures?|seeds?|seed_data|mock|mocks|sample[_-]?data)(/|$)|"
-                          r"(seed|fixture|mock|sample)[^/]*\.\w+$")
+TEST_OR_SEED = re.compile(r"(?i)(^|/)(tests?|__tests__|spec|fixtures?|seeds?|seed_data|mock|mocks|sample[_-]?data|"
+                          r"snapshots?|__snapshots__)(/|$)|(seed|fixture|mock|sample)[^/]*\.\w+$|"
+                          r"\.(expected|snap)\.\w+$|\.(spec|test)\.\w+$")
 
 
 def _data_files(root: Path, files: list[Path]) -> list[Finding]:
@@ -150,6 +161,9 @@ def _data_files(root: Path, files: list[Path]) -> list[Finding]:
             people = len({m.group() for m in EMAIL.finditer(head) if not SAFE_EMAIL_DOMAIN.search(m.group())})
             binary = name.endswith((".bak", ".sqlite", ".sqlite3", ".db", ".xlsx", ".xls", ".parquet"))
             is_schema_only = name.endswith(".sql") and rows == 0
+            # Recorded test snapshots and fixtures are expected in a repository; only real-looking people make them a leak.
+            if TEST_OR_SEED.search(r) and not people and not binary:
+                continue
             if binary or people or rows > 20:
                 out.append(Finding(
                     "DATA-DUMP-COMMITTED", Severity.HIGH if (people or binary) else Severity.MED,
