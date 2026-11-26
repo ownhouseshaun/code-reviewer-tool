@@ -76,3 +76,4 @@ jobs:
         with:
           name: CodeReviewer-${{ matrix.name }}
           path: installers/
+          retention-days: 7
