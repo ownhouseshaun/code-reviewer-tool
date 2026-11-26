@@ -320,7 +320,8 @@ def test_redaction_keeps_hyphenated_names():
     for name in ("2026-08-24-browser-token-authentication.md", "packages/e2b/subprocess-e2b/package.json",
                  "deepseek-harness-sdk-runtime-linux-arm64"):
         assert redact(name)[0] == name
-    assert "[REDACTED" in redact("token = 'q8Zr3kLm9XvB2nTw7YpA4sDf6GhJ1cVe'")[0]
+    fake = "q8Zr3kLm" + "9XvB2nTw" + "7YpA4sDf" + "6GhJ1cVe"  # built at run time so no token sits in the file
+    assert "[REDACTED" in redact(f"token = '{fake}'")[0] and "[REDACTED" in redact(f"x {fake} y")[0]
 
 
 def test_trivy_versions_are_grouped():
