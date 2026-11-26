@@ -95,7 +95,8 @@ class Worker:
             name = self.store.project(job.pid)["name"]
             notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped] if job.kind == "zip" else []
             outcome = run_review(root, name, self.store.report_dir(job.rid), prof, ai=job.ai,
-                                 ai_settings=self.ai_settings(), progress=log, extra_notes=notes)
+                                 ai_settings=self.ai_settings(), progress=log, extra_notes=notes,
+                                 heartbeat=120)
             self.store.touch(job.pid)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,

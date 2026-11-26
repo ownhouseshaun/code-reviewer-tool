@@ -4,6 +4,8 @@ always give the same result."""
 from __future__ import annotations
 
 import subprocess
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,7 +68,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
                fail_at: Severity | None = None, ai: bool = True, ai_dry_run: bool = False,
                extra_semgrep: list[str] | None = None, policies: Path = DEFAULT_POLICIES,
                progress: Callable[[str], None] = lambda _m: None, ai_settings: dict | None = None,
-               extra_notes: list[str] | None = None) -> Outcome:
+               extra_notes: list[str] | None = None, heartbeat: int = 0) -> Outcome:
     """Run every check on the code in `root` and write both outputs to `out`."""
     prof = prof if prof is not None else profile.load(root)
     fail_at = fail_at or policy.gate_for(prof)
@@ -75,7 +77,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
     (out / OUTPUT_MARKER).write_text("Reports written by code-reviewer. This folder is never scanned.\n")
 
     progress(f"Reviewing {label} ({'profile: ' + prof.stage + ' project' if prof.present else 'no profile: default checks'})")
-    review, notes = execute(root, label, extra_semgrep or [], prof, progress)
+    review, notes = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
     notes += extra_notes or []
 
     ai_status = "off"
@@ -122,17 +124,40 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
 
 
 def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
-            progress: Callable[[str], None] = lambda _m: None) -> tuple[Review, list[str]]:
+            progress: Callable[[str], None] = lambda _m: None, heartbeat: int = 0) -> tuple[Review, list[str]]:
+    """Run every scanner. With `heartbeat` (seconds), say which checks are still running at that interval, so a
+    long review never looks frozen."""
     prof = prof if prof is not None else profile.load(root)
     scanners = default_scanners(extra_semgrep, prof)
+    running: dict[str, float] = {}
+    lock, done = threading.Lock(), threading.Event()
 
     def one(sc):
-        result = sc.execute(root)
+        with lock:
+            running[sc.name] = time.monotonic()
+        try:
+            result = sc.execute(root)
+        finally:
+            with lock:
+                running.pop(sc.name, None)
         progress(f"  {sc.name}: {result.status}")
         return result
+
+    def beat():
+        while not done.wait(heartbeat):
+            with lock:
+                now = time.monotonic()
+                busy = [f"{n} ({int(now - t) // 60}m)" for n, t in running.items()]
+            if busy:
+                progress("  still running: " + ", ".join(busy))
     progress(f"Running {len(scanners)} checks")
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(one, scanners))
+    if heartbeat:
+        threading.Thread(target=beat, daemon=True).start()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(one, scanners))
+    finally:
+        done.set()
     # Trivy and the built-in check both report root containers; keep Trivy's (it names the exact rule).
     trivy_root = {f.file for r in results if r.name == "trivy" for f in r.findings if f.rule_id == "TRIVY-DS-0002"}
     for r in results:
