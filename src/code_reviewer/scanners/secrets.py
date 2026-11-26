@@ -61,7 +61,8 @@ class SecretsScanner(Scanner):
                     continue
                 seen.add(key)
                 if not item.get("Commit"):
-                    reason = _placeholder_secret(_line(root / item.get("File", ""), item.get("StartLine")))
+                    text = _line(root / item.get("File", ""), item.get("StartLine"))
+                    reason = _placeholder_secret(text) or _file_hash(text)
                     if reason:
                         suppressed.append(f"{rel(root, item.get('File', ''))}:{item.get('StartLine')} ({reason})")
                         continue
@@ -140,6 +141,15 @@ def _false_positive(path: Path, item: dict, line: str) -> str:
         if values and all(len(v.split()) >= 4 for v in values):
             return "the value is a sentence of text, not a credential"
     return ""
+
+
+FILE_HASH = re.compile(r"""^\s*["']?[\w./-]+\.[A-Za-z]{1,5}["']?\s*:\s*["']?(?:sha(?:1|256|512)[-:])?([0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})["']?\s*,?\s*$""")
+
+
+def _file_hash(line: str) -> str:
+    """`api-gateway.md: 3f2a...`: a file name mapped to its content hash (translation and cache manifests).
+    The name contains 'api' or 'token', which is what the generic rule keys on; the value is a digest, not a key."""
+    return "a file name mapped to its content hash, not a credential" if FILE_HASH.match(line) else ""
 
 
 def _line(path: Path, n: int | None) -> str:

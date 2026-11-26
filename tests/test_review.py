@@ -272,10 +272,67 @@ def test_unapproved_models_are_grouped_and_domains_ignored(tmp_path):
     (tmp_path / "models.ts").write_text("\n".join(f"const m{i} = '{m}';" for i, m in enumerate(
         ["openai/gpt-4o", "openai/gpt-4o-mini", "google/gemini-2.0-flash-001", "claude-opus-5-5"])) +
         "\nconst HOSTS = { 'llama-api.com': 'Meta' };\n")
+    (tmp_path / "more.ts").write_text("const a = 'openai/gpt-4o';\n")
+    # Product, package and route names that start like a model are not models (all seen in a real project).
+    (tmp_path / "names.ts").write_text("\n".join(f"const n{i} = '{n}';" for i, n in enumerate(
+        ["claude-code", "deepseek-harness", "deepseek-official", "deepseek-harness-sdk-runtime",
+         "web/deepseek-search-llm-request", "deepseek-harness-runtime.json", "deepseek-llm-api-extensions"])))
     review, _ = execute(tmp_path, "t", [])
     models = [f for f in review.findings if f.rule_id == "PROFILE-UNAPPROVED-MODEL"]
-    assert len(models) == 1 and models[0].title.startswith("3 AI models")
-    assert "llama-api.com" not in models[0].evidence and "claude-opus-5-5" not in models[0].evidence
+    titles = sorted(f.title for f in models)
+    assert len(models) == 3, titles  # one per model, however many files name it
+    assert any("openai/gpt-4o (named in 2 places)" in t for t in titles)
+    assert not any(x in " ".join(titles) for x in ("llama-api", "claude-opus-5-5", "claude-code", "harness", "official"))
+
+
+def test_atlas_false_alarms_stay_quiet(tmp_path):
+    """Patterns from the first ATLAS review that were wrongly reported as problems."""
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
+    (tmp_path / "package.json").write_text('{"name": "root"}')
+    pkg = tmp_path / "packages" / "storage"
+    (pkg / "src").mkdir(parents=True)
+    (pkg / "package.json").write_text('{"name": "storage"}')
+    (pkg / "src" / "schema.ts").write_text(
+        "export function setup(db: any, mode: string) {\n  db.exec(`PRAGMA journal_mode = ${mode}`)\n}\n")
+    (pkg / "src" / "view.ts").write_text("export function clear(el: any) { el.innerHTML = '' }\n")
+    snaps = tmp_path / "snapshots" / "session" / "text-turn"
+    snaps.mkdir(parents=True)
+    (snaps / "session.jsonl").write_text("\n".join('{"type": "turn", "n": %d}' % i for i in range(40)))
+    review, _ = execute(tmp_path, "t", [])
+    ids = {f.rule_id for f in review.findings}
+    assert "DEP-NO-LOCKFILE" not in ids          # the workspace lock file at the top covers every package
+    assert "TF-JS-SHELL-EXEC" not in ids         # db.exec runs SQL, not a shell
+    assert "TF-JS-RAW-HTML" not in ids           # clearing a node with '' cannot carry an attack
+    assert "DATA-DUMP-COMMITTED" not in ids      # a recorded test snapshot with no personal details
+
+
+def test_test_code_findings_never_fail_a_review(tmp_path):
+    t = tmp_path / "tests"
+    t.mkdir()
+    (t / "loader.spec.ts").write_text("export const run = (code: string) => new Function(code)()\n")
+    review, _ = execute(tmp_path, "t", [])
+    hits = [f for f in review.findings if f.rule_id == "TF-JS-EVAL"]
+    assert hits and all(f.severity == Severity.LOW and f.title.endswith("(test code)") for f in hits)
+
+
+def test_redaction_keeps_hyphenated_names():
+    from code_reviewer.ai.redact import redact
+    for name in ("2026-08-24-browser-token-authentication.md", "packages/e2b/subprocess-e2b/package.json",
+                 "deepseek-harness-sdk-runtime-linux-arm64"):
+        assert redact(name)[0] == name
+    assert "[REDACTED" in redact("token = 'q8Zr3kLm9XvB2nTw7YpA4sDf6GhJ1cVe'")[0]
+
+
+def test_trivy_versions_are_grouped():
+    from code_reviewer.scanners.deps import _fix_version
+    assert _fix_version("7.28.0", ["6.29.1, 7.30.1, 8.12.2", "7.29.0, 8.9.0", "7.29.1, 8.10.2"]) == "7.30.1"
+    assert _fix_version("1.29.0", ["1.31.0", "1.32.0"]) == "1.32.0"
+
+
+def test_file_hash_manifests_are_not_secrets():
+    from code_reviewer.scanners.secrets import _file_hash
+    assert _file_hash("docs/api-gateway.md: " + "9b1c4f0e" * 5)
+    assert not _file_hash("api_key: " + "9b1c4f0e" * 5)
 
 
 def test_compliance_table_and_coverage_agree(fixture_review):

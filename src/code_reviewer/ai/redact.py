@@ -46,6 +46,9 @@ LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9/+_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za
 def _looks_random(s: str) -> bool:
     if s.isdigit() or s.isalpha() and (s.islower() or s.isupper()):
         return False
+    parts = [x for x in re.split(r"[-_./]", s) if x]
+    if len(parts) >= 3 and all(x.isalpha() or x.isdigit() or len(x) <= 6 for x in parts):
+        return False  # a hyphenated name (2026-08-20-browser-token-authentication, linux-arm64), not a token
     classes = sum(bool(re.search(p, s)) for p in (r"[a-z]", r"[A-Z]", r"\d"))
     return classes >= 2 and len(set(s)) > 12
 

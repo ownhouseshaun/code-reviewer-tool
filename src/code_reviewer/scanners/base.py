@@ -95,9 +95,12 @@ class Scanner:
     def scan(self, root: Path) -> ScannerResult:
         raise NotImplementedError
 
+    def not_applicable_reason(self, root: Path) -> str:
+        return "not applicable to this project"
+
     def execute(self, root: Path) -> ScannerResult:
         if not self.applies(root):
-            return ScannerResult(self.name, self.covers, Status.NOT_RUN, "not applicable to this project")
+            return ScannerResult(self.name, self.covers, Status.NOT_RUN, self.not_applicable_reason(root))
         if self.tool and not tool_cmd(self.tool):
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, f"`{self.tool}` is not installed")
         try:
