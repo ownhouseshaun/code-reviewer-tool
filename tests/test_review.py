@@ -396,3 +396,45 @@ def test_upgrade_advice_stays_on_the_installed_line():
     from code_reviewer.scanners.deps import _fix_version
     # mcp 1.29.0: every advisory is fixed in 1.30.0 and 2.2.0; 2.x would break Semgrep
     assert _fix_version("1.29.0", ["1.30.0, 2.2.0"] * 5) == "1.30.0"
+
+
+def test_cli_reviews_a_zip_and_shows_progress(tmp_path, capsys):
+    """The command takes a zip directly (unpacked into its own temp folder, like the web app) and prints
+    each check as it finishes, so a long review never looks frozen."""
+    import zipfile
+    z = tmp_path / "app.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for p in FIXTURE.rglob("*"):
+            if p.is_file():
+                zf.write(p, "vulnerable_app-main/" + p.relative_to(FIXTURE).as_posix())
+    code = main([str(z), "--out", str(tmp_path / "out"), "--no-ai"])
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert "Unpacking the zip safely" in printed and "semgrep: RAN" in printed and "Writing the reports" in printed
+    assert re.search(r"\[\s*\d+m \d\ds\] Running \d+ checks", printed)
+    data = json.loads((tmp_path / "out" / "review.json").read_text())
+    assert any(f["rule_id"].startswith("SECRET-") for f in data["findings"])
+
+
+def test_cli_rejects_a_missing_zip(tmp_path):
+    assert main([str(tmp_path / "nope.zip"), "--out", str(tmp_path / "out")]) == 2
+
+
+def test_heartbeat_names_checks_still_running():
+    import time as _t
+    from code_reviewer import engine
+
+    class Slow(Scanner):
+        name, covers = "slow-check", "test"
+
+        def scan(self, root):
+            _t.sleep(2.5)
+            return ScannerResult(self.name, self.covers, Status.RAN, "ok")
+    lines: list[str] = []
+    orig = engine.default_scanners
+    engine.default_scanners = lambda *_a, **_k: [Slow()]
+    try:
+        engine.execute(FIXTURE, "x", [], None, lines.append, heartbeat=1)
+    finally:
+        engine.default_scanners = orig
+    assert any(l.startswith("  still running: slow-check") for l in lines)

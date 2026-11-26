@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.4 (2026-11-26)
+- The command shows its progress as it goes (each check as it finishes, with the time taken), and every two minutes
+  names any check still running. Before, it printed nothing until the end, so a long review looked frozen. The web
+  app's progress log gets the same "still running" lines.
+- The command can review a zip directly (`code-reviewer project.zip`), unpacked safely exactly as the web app does
+  (links skipped, unsafe paths and zip bombs refused). On Windows this avoids Docker's slow shared folders: a large
+  project shared as a folder could take hours, while its zip is reviewed at the same speed as in the web app.
+
 ## 0.8.3 (2026-11-26)
 - Fixed: zips made on Windows (Compress-Archive stores folders with backslashes) were unpacked as single oddly named
   files, so skip lists and test-code rules did not match. A clean project could look full of critical issues.

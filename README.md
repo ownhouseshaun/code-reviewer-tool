@@ -26,7 +26,8 @@ check, runs the AI review if the profile allows it, and writes two outputs to `r
 | `review.json`, `review.sarif` | tools | The same findings for dashboards and code-review tools |
 
 Exit code `0` = pass, `1` = fail, `2` = could not run, so the same command can stop a deploy.
-Other forms: `code-reviewer /path/to/project`, or a git URL with `--ref <branch>`.
+Other forms: `code-reviewer /path/to/project`, `code-reviewer project.zip`, or a git URL with `--ref <branch>`.
+The command prints each check as it finishes, and every two minutes names any check still running.
 
 Install (Python 3.14 or newer):
 
@@ -42,6 +43,13 @@ docker build -t code-reviewer .
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" code-reviewer
+```
+
+On Windows (Docker Desktop), folders shared into a container are read very slowly, so a large project can take
+hours. Review its zip instead: the zip is unpacked inside the container and the review runs at full speed.
+
+```bash
+docker run --rm -v "$HOME\Downloads:/in:ro" -v "$HOME\cr-reports:/out" code-reviewer /in/project.zip --out /out/project --no-ai
 ```
 
 ## Project profile and project stages
