@@ -60,6 +60,15 @@ def main(argv: list[str] | None = None) -> int:
             profile.interactive_init(root)
             prof = profile.load(root)
         print(f"code-reviewer {__version__}")
+        out = Path(a.out)
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            (out / ".write-test").write_text("")
+            (out / ".write-test").unlink()
+        except OSError as exc:
+            print(f"Cannot write the reports to {out.resolve()}: {exc.strerror}. Choose another folder with --out, "
+                  "or (in Docker) run the container as your own user: --user \"$(id -u):$(id -g)\".", file=sys.stderr)
+            return 2
         outcome = run_review(root, label, Path(a.out), prof,
                              fail_at=Severity[a.fail_at] if a.fail_at else None, ai=not a.no_ai,
                              ai_dry_run=a.ai_dry_run, extra_semgrep=a.semgrep_config, policies=Path(a.policies),
