@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2 (2026-11-26)
+- The result is graded instead of PASS/FAIL: Ready to release, Not ready yet (high issues to fix or record with an
+  owner and due date), Blocked (critical issues must be fixed) or Incomplete (a check could not run). What stops a
+  release is unchanged. The review page, lists, both reports and the command use the same words, older reviews
+  included, and the review page shows what the issues are ("18 outdated libraries; 10 AI providers or models the
+  profile has not approved; ...").
+- Injection findings are described accurately ("could make the app run their own code, queries or commands").
+
 ## 0.8.1 (2026-11-26)
 - Deleting is a plain option everywhere: a Delete link beside each project and each review, and a button on the
   project and review pages. Each opens a short confirmation page with Cancel (a project also asks for its name).

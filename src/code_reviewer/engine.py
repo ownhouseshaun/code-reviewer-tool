@@ -42,6 +42,8 @@ class Outcome:
     ai_status: str = "off"
     draft: Path | None = None
     files: dict[str, Path] = field(default_factory=dict)
+    verdict: dict = field(default_factory=dict)          # key, title, colour, line (report.verdict)
+    groups: list = field(default_factory=list)           # [(count, kind)] of release-stopping findings
 
 
 def _commit(root: Path) -> str:
@@ -113,9 +115,10 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
         draft = out / "known-issues-draft.json"
         draft.write_text(draft_text)
     counts = {s.name: sum(f.severity == s for f in review.findings if f.tool != "ai-review") for s in Severity}
-    progress(f"{'PASS' if passed else 'FAIL'}: " + ", ".join(f"{k} {counts[k]}" for k in ("BLOCKER", "HIGH", "MED", "LOW")))
+    v = report.verdict(passed, reasons, counts, fail_at)
+    progress(f"{v['title']}: " + ", ".join(f"{k} {counts[k]}" for k in ("BLOCKER", "HIGH", "MED", "LOW")))
     return Outcome(passed, reasons, counts, out, label, name, prof.stage if prof.present else "no profile",
-                   ai_status, draft, files)
+                   ai_status, draft, files, v, report.groups(review.findings, fail_at))
 
 
 def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,

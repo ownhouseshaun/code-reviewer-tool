@@ -195,7 +195,7 @@ def test_summary_is_plain_and_complete(tmp_path):
                     "## Worth improving, even if the review passed", "## Where the project sends data",
                     "## Compliance", "## What this review could not do"):
         assert heading in text
-    assert "**FAILED.**" in text and "without logging in" in text
+    assert "**Blocked.**" in text and "without logging in" in text and "What they are:" in text
     assert "Security headers are set" in text          # a strength
     assert "Rate limiting" in text                     # an improvement for a public web app
     assert "```" not in text                           # no code in the plain summary

@@ -19,6 +19,11 @@ SCHEMA_VERSION = 1
 REQUIRED_SCANNERS = {"secrets", "semgrep"}
 
 
+def _verdict_for(review: Review, passed: bool, reasons: list[str], fail_at: Severity) -> dict:
+    counts = {s.name: sum(f.severity == s for f in review.findings if f.tool != "ai-review") for s in Severity}
+    return verdict(passed, reasons, counts, fail_at)
+
+
 def gate(review: Review, fail_at: Severity) -> tuple[bool, list[str]]:
     reasons = []
     # AI suggestions are advisory: the AI can never pass or fail a project on its own.
@@ -31,6 +36,57 @@ def gate(review: Review, fail_at: Severity) -> tuple[bool, list[str]]:
         if r.name in REQUIRED_SCANNERS and r.status != Status.RAN:
             reasons.append(f"required scanner `{r.name}` did not run: {r.detail}")
     return not reasons, reasons
+
+
+# What a group of release-stopping findings is, in a few plain words (for the result line and the app).
+GROUP_NAMES = {
+    "dependencies": "outdated libraries with known vulnerabilities", "secrets": "passwords or keys in the code",
+    "ai-provider": "AI providers or models the profile has not approved",
+    "data-egress": "outside services the profile has not approved", "injection": "code an attacker could abuse",
+    "authorization": "missing login or permission checks", "authentication": "login weaknesses",
+    "privacy": "personal information handling", "cryptography": "weak encryption or randomness",
+    "transport": "connections without certificate checks", "configuration": "unsafe settings",
+    "ai-risk": "AI safety weaknesses", "licensing": "licence problems", "quality": "code quality",
+}
+VERDICTS = {  # key: (title, colour used by the apps)
+    "ready": ("Ready to release", "pass"), "attention": ("Not ready yet", "warn"),
+    "blocked": ("Blocked", "fail"), "incomplete": ("Incomplete", "warn"),
+}
+
+
+def verdict(passed: bool, reasons: list[str], counts: dict[str, int], fail_at: Severity) -> dict:
+    """The result in words people read correctly. The gate itself (what stops a release) is unchanged:
+    only BLOCKERs are 'Blocked'; HIGH issues alone are 'Not ready yet' (fix them or give each an owner)."""
+    stopping = sum(n for k, n in counts.items() if Severity[k] >= fail_at)
+    critical = counts.get("BLOCKER", 0)
+    if any("scanner" in r for r in reasons):
+        key = "incomplete"
+        line = "Some checks could not run, so the review cannot vouch for those areas." + (
+            f" It also found {stopping} issue(s) at {fail_at.name} or above." if stopping else "")
+    elif critical:
+        key = "blocked"
+        rest = stopping - critical
+        line = (f"{critical} critical issue(s) must be fixed before this can be released"
+                + (f", and {rest} more need fixing or an owner and due date." if rest else "."))
+    elif not passed:
+        key = "attention"
+        line = (f"{stopping} issue(s) at {fail_at.name} or above need fixing, or recording as known issues with an "
+                "owner and due date, before release. Nothing critical was found.")
+    else:
+        key = "ready"
+        line = "No problem serious enough to stop a release was found."
+    title, colour = VERDICTS[key]
+    return {"key": key, "title": title, "colour": colour, "line": line}
+
+
+def groups(findings: list, fail_at: Severity) -> list[tuple[int, str]]:
+    """Release-stopping findings counted by kind, largest first: 'what are these issues?' in one line."""
+    tally: dict[str, int] = {}
+    for f in findings:
+        if f.severity >= fail_at and f.tool != "ai-review":
+            name = GROUP_NAMES.get(f.category, "other issues")
+            tally[name] = tally.get(name, 0) + 1
+    return sorted(((n, name) for name, n in tally.items()), reverse=True)
 
 
 def policy_status(policies_dir: Path | None) -> list[tuple[str, str, str]]:
@@ -67,7 +123,7 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
         "",
         "## 1. Verdict",
         "",
-        f"**{'PASS' if passed else 'FAIL'}.** {_sev_counts(fs)}"
+        f"**{_verdict_for(review, passed, reasons, fail_at)['title']}.** {_sev_counts(fs)}"
         + (f" · {len(review.accepted)} accepted exception(s)" if review.accepted else ""),
         "",
     ]
@@ -109,7 +165,7 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
                     if f.ai_note.get("fix_code"):
                         out += [f"```{lang}", f.ai_note["fix_code"], "```", ""]
             if f.tool == "ai-review":
-                out += ["*Raised by the AI review only. Advisory: it does not affect PASS/FAIL until a person confirms it.*", ""]
+                out += ["*Raised by the AI review only. Advisory: it does not affect the result until a person confirms it.*", ""]
             if f.fix:
                 out += [f"**Fix.** {f.fix}", ""]
             if f.rule_id in FIX_EXAMPLES:

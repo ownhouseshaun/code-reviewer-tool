@@ -51,6 +51,22 @@ def default_profile_text(name: str) -> str:
         "ai_review": "n", "services": ""})  # approved lists are the owner's decision, never assumed
 
 
+def verdict_of(outcome: dict | None) -> dict:
+    """The result's wording for a stored review. Reviews saved before 0.8.2 only have passed/counts."""
+    from ..report import VERDICTS
+    o = outcome or {}
+    if o.get("verdict"):
+        return o["verdict"]
+    if o.get("passed"):
+        key = "ready"
+    elif any("scanner" in r for r in o.get("reasons", [])):
+        key = "incomplete"
+    else:
+        key = "blocked" if (o.get("counts") or {}).get("BLOCKER") else "attention"
+    title, colour = VERDICTS[key]
+    return {"key": key, "title": title, "colour": colour, "line": ""}
+
+
 def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secure_cookies: bool = False) -> FastAPI:
     if mode not in ("desktop", "web"):
         raise ValueError(f"unknown app mode: {mode!r}")
@@ -67,6 +83,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     desktop_csrf = secrets.token_urlsafe(16)
     env = Environment(loader=PackageLoader("code_reviewer.app", "templates"), autoescape=select_autoescape())
     env.filters["local"] = timefmt.local   # every time on screen in South African time (or CODE_REVIEWER_TZ)
+    env.globals["verdict_of"] = verdict_of
     app = FastAPI(title="Code Reviewer", docs_url=None, redoc_url=None, openapi_url=None)
 
     # --- who is asking ----------------------------------------------------------------------------------

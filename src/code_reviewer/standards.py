@@ -284,7 +284,7 @@ _9001 = [
     ("8.5.4", "Preservation", PEOPLE, _MS),
     ("8.5.5", "Post-delivery activities", EVIDENCE, "Nightly reviews keep checking released code."),
     ("8.5.6", "Control of changes", EVIDENCE, "Changelog check; each change reviewed before release."),
-    ("8.6", "Release of products and services", AUTOMATED, "PASS/FAIL gate: a failed review stops the release."),
+    ("8.6", "Release of products and services", AUTOMATED, "Release gate: a review that is Blocked or Not ready yet stops the release."),
     ("8.7", "Control of nonconforming outputs", AUTOMATED, "Failing code is blocked; BLOCKERs can never be parked."),
     ("9.1", "Monitoring, measurement, analysis and evaluation", EVIDENCE, "Findings tracked over time."),
     ("9.2", "Internal audit", PEOPLE, _MS),

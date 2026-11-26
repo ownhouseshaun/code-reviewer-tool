@@ -112,7 +112,9 @@ def test_full_review_through_the_web_app(web, tmp_path):
     assert "## The result" not in summary and "The result" in summary and "<pre" not in summary.split("The result")[0]
     assert "Example of the fix" in c.get(f"/runs/{rid}/technical").text
     assert c.get(f"/runs/{rid}/json?download=1").headers["content-disposition"].startswith("attachment")
-    assert "PASSED" in c.get(f"/runs/{rid}").text or "FAILED" in c.get(f"/runs/{rid}").text
+    page = c.get(f"/runs/{rid}").text
+    assert "Blocked" in page and "critical issue(s) must be fixed" in page and "What they are:" in page
+    assert "FAILED" not in page and "PASSED" not in page
     # the uploaded code is gone once the review ends
     assert not list(Path("/tmp").glob("cr-app-*/src/project/app.py"))
     log = (tmp_path / "audit.log").read_text()

@@ -12,12 +12,16 @@
   <div class="banner warn">The review could not run: {{ run.error }}</div>
 {% else %}
   {% set o = run.outcome %}
-  <div class="banner {{ 'pass' if o.passed else 'fail' }}">{{ 'PASSED' if o.passed else 'FAILED' }}</div>
+  {% set v = verdict_of(o) %}
+  <div class="banner {{ v.colour }}">{{ v.title }}{% if v.line %}<div class="banner-line">{{ v.line }}</div>{% endif %}</div>
   <div class="card">
     <div class="counts">
-      {% for k in ['BLOCKER', 'HIGH', 'MED', 'LOW'] %}<div><b>{{ o.counts[k] }}</b>{{ k }}</div>{% endfor %}
+      {% for k, label in [('BLOCKER', 'critical'), ('HIGH', 'high'), ('MED', 'medium'), ('LOW', 'low')] %}<div><b>{{ o.counts[k] }}</b>{{ label }}</div>{% endfor %}
     </div>
-    {% if o.reasons %}<ul>{% for r in o.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    {% if o.groups %}<p style="margin-top:14px"><b>What they are:</b> {% for n, name in o.groups %}{{ n }} {{ name }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    {% if v.key in ['attention', 'blocked'] and o.stage == 'existing' %}<p class="muted">Each issue in the summary says how to fix it.
+      High issues you can't fix yet can be recorded as known issues with an owner and due date (download the known-issues
+      draft below); critical issues always have to be fixed.</p>{% endif %}
     <p class="muted">Stage: {{ o.stage }} · AI review: {{ o.ai }}</p>
   </div>
   <div class="card">

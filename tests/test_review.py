@@ -356,3 +356,23 @@ def test_basic_auth_headers_are_not_base64_storage(tmp_path):
     review, _ = execute(tmp_path, "t", [])
     lines = sorted(f.line for f in review.findings if f.rule_id == "TF-WEAK-ENCODING-AS-ENCRYPTION")
     assert lines == [5]
+
+
+def test_result_wording_is_graded():
+    from code_reviewer import report
+    c = lambda b=0, h=0, m=0: {"BLOCKER": b, "HIGH": h, "MED": m, "LOW": 0}  # noqa: E731
+    assert report.verdict(True, [], c(m=3), Severity.HIGH)["title"] == "Ready to release"
+    v = report.verdict(False, ["2 open"], c(h=2), Severity.HIGH)
+    assert v["title"] == "Not ready yet" and v["colour"] == "warn" and "owner" in v["line"]
+    v = report.verdict(False, ["3 open"], c(b=1, h=2), Severity.HIGH)
+    assert v["title"] == "Blocked" and "1 critical" in v["line"] and "2 more" in v["line"]
+    assert report.verdict(False, ["scanner `x` failed"], c(), Severity.HIGH)["title"] == "Incomplete"
+    # strict projects stop at MED too: medium issues alone are "Not ready yet", never "Blocked"
+    assert report.verdict(False, ["1 open"], c(m=1), Severity.MED)["title"] == "Not ready yet"
+
+
+def test_old_reviews_get_the_new_wording():
+    from code_reviewer.app.server import verdict_of
+    assert verdict_of({"passed": True, "counts": {}})["title"] == "Ready to release"
+    assert verdict_of({"passed": False, "counts": {"BLOCKER": 2}})["title"] == "Blocked"
+    assert verdict_of({"passed": False, "counts": {"BLOCKER": 0, "HIGH": 3}})["title"] == "Not ready yet"
