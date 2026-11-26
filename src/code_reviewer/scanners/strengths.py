@@ -54,8 +54,8 @@ PRACTICES = [
     Practice("Output escaping", "Untrusted text is escaped or sanitised before it is shown as HTML.",
              "Escape untrusted text before rendering HTML (html.escape, DOMPurify).",
              r"(html\.escape|DOMPurify|bleach\.clean|markupsafe\.escape|sanitize-html)", "frontend"),
-    Practice("AI call logging", "AI calls are logged (model, usage or response IDs), which supports ISO 42001 B.6.2.8* and EU AI Act Art 12.",
-             "Log every AI call: model, provider, time, user, token usage and outcome (ISO 42001 B.6.2.8*, EU AI Act Art 12).",
+    Practice("AI call logging", "AI calls are logged (model, usage or response IDs), which supports ISO/IEC 42001 A.6.2.8 and EU AI Act Art 12.",
+             "Log every AI call: model, provider, time, user, token usage and outcome (ISO/IEC 42001 A.6.2.8, EU AI Act Art 12).",
              r"(usage\.(input|output)_tokens|usage\.prompt_tokens|log_inference|ai_call_log|llm_log|response\.model\b)", "ai"),
     Practice("AI refusals", "The code handles the AI declining a request (stop_reason refusal).",
              "Handle stop_reason == 'refusal' so a declined AI request is shown as such, not as an empty answer.",
@@ -72,6 +72,20 @@ PRACTICES = [
     Practice("Container user", "Containers run as a non-root user.",
              "Add a non-root USER to each Dockerfile.",
              r"(?m)^\s*USER\s+(?!root\b|0\b)\S+", "container"),
+    Practice("Environments", "Development, test and production are told apart in configuration (ISO 27001 A.8.31).",
+             "Add an environment setting (e.g. APP_ENV) and keep development, test and production configuration and "
+             "data separate (ISO 27001 A.8.31). Unknown environments should be treated as production.",
+             r"(APP_ENV|NODE_ENV|ENVIRONMENT|FLASK_ENV|DJANGO_SETTINGS_MODULE|RAILS_ENV|ASPNETCORE_ENVIRONMENT)", "web"),
+    Practice("Security logging", "Security events such as failed logins or admin actions are logged (ISO 27001 A.8.15).",
+             "Log security events: failed and successful logins, permission changes, user administration, with time, "
+             "user and source address (ISO 27001 A.8.15). Keep the log append-only.",
+             r"(?i)(audit_?log|log_activity|security_event|login_failed|failed[_ ]login|auth_failure|logAudit|auditLog)", "login"),
+    Practice("Change records", "Changes are recorded (changelog or release notes) (ISO 27001 A.8.32, ISO 9001 8.5.6).",
+             "Keep a changelog or release notes so every change to production can be traced (ISO 27001 A.8.32, "
+             "ISO 9001 8.5.6).", r"__CHANGELOG__", "always"),
+    Practice("Documentation", "The project documents how to build, run and configure it (ISO 9001 7.5).",
+             "Add a README covering purpose, set-up, configuration and how to run the tests (ISO 9001 7.5).",
+             r"__README__", "always"),
     Practice("CI checks", "Checks run automatically on every change (CI pipeline found).",
              "Run tests and this review automatically on every change (CI pipeline).",
              r"__CI__", "always"),
@@ -118,6 +132,10 @@ class StrengthsScanner(Scanner):
                                        r"\.(test|spec)\.\w+$", rel(root, p)) for p in iter_files(root, CODE)
                              if "/fixtures/" not in f"/{rel(root, p)}"),
             "__GITIGNORE_ENV__": bool(re.search(r"(?m)^\s*\.env\b", texts.get(".gitignore", ""))),
+            "__CHANGELOG__": any((root / n).exists() for n in ("CHANGELOG.md", "CHANGELOG", "CHANGES.md", "HISTORY.md",
+                                                              "RELEASE_NOTES.md", "CHANGELOG.rst")),
+            "__README__": any((root / n).exists() and (root / n).stat().st_size > 200
+                              for n in ("README.md", "README.rst", "README.txt", "README")),
             "__CI__": any((root / c).exists() for c in (".github/workflows", "bitbucket-pipelines.yml",
                                                         ".gitlab-ci.yml", "Jenkinsfile", ".circleci")),
         }

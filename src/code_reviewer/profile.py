@@ -112,9 +112,10 @@ class Profile:
         return self.ai.get("approved_models") if self.present and "approved_models" in self.ai else None
 
     def applicable_regulations(self) -> list[str]:
-        regs = ["POPIA (Act 4 of 2013)"]
+        regs = ["POPIA (Act 4 of 2013)", "ISO/IEC 27001:2022 (information security)",
+                "ISO 9001:2015 (quality management)"]
         if self.ai.get("uses_ai", True):
-            regs += ["EU AI Act (as a benchmark; binding if EU users)", "ISO/IEC 42001"]
+            regs += ["EU AI Act (as a benchmark; binding if EU users)", "ISO/IEC 42001:2023 (AI management)"]
         if any(r.upper() in ("EU", "EEA") for r in self.regions):
             regs.append("GDPR (EU users)")
         if self.data.get("card_payments"):

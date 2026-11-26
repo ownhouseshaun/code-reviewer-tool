@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 (2026-11-26)
+- ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015 applied in full: all 221 clauses and Annex A
+  controls listed with their treatment (automated, evidence, people); every report shows coverage per
+  standard and the technical report lists every item. ISO 42001 now cited with official A.x numbering.
+- New checks from the standards: data dumps committed to the repository (27001 A.8.12), real-looking personal
+  data in test or seed data (A.8.33); good-practice checks for environment separation (A.8.31), security
+  event logging (A.8.15), change records (A.8.32, 9001 8.5.6) and documentation (9001 7.5).
+- Fixed: results were not consistent. Semgrep's data-flow analysis has an internal time limit and, on AEGIS's
+  1,700-line server.js, sometimes dropped a raw-SQL BLOCKER without any error (one run in three). Added a
+  pattern-only twin rule that always fires, and incomplete analysis is now reported as ANALYSIS-INCOMPLETE.
+
 ## 0.5.0 (2026-11-25)
 - One command: `code-reviewer` in a project does everything (profile, checks, AI review, reports).
 - Two outputs: `review-summary` (plain English: result, must-fix, threats, what was checked, what works well,

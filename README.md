@@ -77,8 +77,8 @@ approved, and extra sensitive routes. See [docs/profile.md](docs/profile.md).
 | AI rules | Prompt injection into system prompts, AI output executed or rendered as HTML (OWASP LLM01, LLM05) | semgrep |
 | privacy rules | Personal data or credentials in logs, telemetry SDKs | semgrep |
 
-Every report also has a **compliance summary** (findings mapped to POPIA, EU AI Act and ISO/IEC 42001 clauses,
-checked against the texts in `policies/`) and a list of **checks a code review cannot do**, so a PASS is never
+Every report also has a **compliance summary** (findings mapped to POPIA, the EU AI Act and every clause and
+Annex A control of ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015) and a list of **checks a code review cannot do**, so a PASS is never
 mistaken for compliance.
 
 ## AI review (optional)

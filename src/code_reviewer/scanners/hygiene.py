@@ -93,6 +93,8 @@ class HygieneScanner(Scanner):
                                 "from the protected database.",
                             category="privacy", regulations=["POPIA-19", "POPIA-10"]))
 
+        f += _data_files(root, files)
+
         locks = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "npm-shrinkwrap.json"}
         for pkg in (p for p in files if p.name == "package.json"):
             if not any((pkg.parent / l).exists() for l in locks):
@@ -114,3 +116,66 @@ class HygieneScanner(Scanner):
                         why="If the app is broken into, the attacker gets root inside the container.",
                         fix="Add a non-root user and a `USER` line near the end.", category="configuration"))
         return ScannerResult(self.name, self.covers, Status.RAN, "", f)
+
+
+EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
+SAFE_EMAIL_DOMAIN = re.compile(r"(?i)@([\w-]+\.)*(example\.(com|org|net)|test|invalid|localhost|example)$|"
+                               r"@(noreply|no-reply)\.|@users\.noreply\.github\.com$")
+DUMP_SUFFIXES = (".sql", ".dump", ".bak", ".sqlite", ".sqlite3", ".db", ".csv", ".xlsx", ".xls", ".parquet", ".jsonl")
+TEST_OR_SEED = re.compile(r"(?i)(^|/)(tests?|__tests__|spec|fixtures?|seeds?|seed_data|mock|mocks|sample[_-]?data)(/|$)|"
+                          r"(seed|fixture|mock|sample)[^/]*\.\w+$")
+
+
+def _data_files(root: Path, files: list[Path]) -> list[Finding]:
+    """Committed data dumps (ISO 27001 A.8.12) and real-looking personal data in test or seed data (A.8.33)."""
+    out: list[Finding] = []
+    for p in files:
+        r = rel(root, p)
+        if "/fixtures/vulnerable_app/" in f"/{r}":
+            continue
+        name = p.name.lower()
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        if name.endswith(DUMP_SUFFIXES) and size > 0:
+            head = ""
+            if name.endswith((".sql", ".csv", ".jsonl", ".dump")):
+                try:
+                    head = p.read_text(errors="replace")[:200_000]
+                except OSError:
+                    head = ""
+            rows = len(re.findall(r"(?im)^\s*insert\s+into\b", head)) if name.endswith((".sql", ".dump")) else \
+                head.count("\n")
+            people = len({m.group() for m in EMAIL.finditer(head) if not SAFE_EMAIL_DOMAIN.search(m.group())})
+            binary = name.endswith((".bak", ".sqlite", ".sqlite3", ".db", ".xlsx", ".xls", ".parquet"))
+            is_schema_only = name.endswith(".sql") and rows == 0
+            if binary or people or rows > 20:
+                out.append(Finding(
+                    "DATA-DUMP-COMMITTED", Severity.HIGH if (people or binary) else Severity.MED,
+                    f"Data file committed to the repository ({p.suffix.lstrip('.')}"
+                    + (f", {people} real-looking email addresses" if people else "") + ")",
+                    r, None, "built-in", evidence=f"{size:,} bytes" + (f", {rows} rows" if rows else ""),
+                    why="Database exports and data files in a repository are copied to every clone, backup and CI "
+                        "runner, outside the access controls of the real database.",
+                    fix="Remove the file from the repository and its history, and keep data in the protected database. "
+                        "Use small generated samples for tests.",
+                    category="privacy", regulations=["POPIA-19", "ISO27001-A.8.12", "ISO27001-A.8.33"]))
+            elif not is_schema_only:
+                continue
+        if TEST_OR_SEED.search(r) and p.suffix.lower() in (".py", ".js", ".ts", ".json", ".yaml", ".yml", ".sql", ".csv"):
+            try:
+                text = p.read_text(errors="replace")
+            except OSError:
+                continue
+            emails = sorted({m.group() for m in EMAIL.finditer(text) if not SAFE_EMAIL_DOMAIN.search(m.group())})
+            if len(emails) >= 3:
+                out.append(Finding(
+                    "PII-IN-TEST-DATA", Severity.MED,
+                    f"Real-looking personal data in test or seed data ({len(emails)} email addresses)",
+                    r, None, "built-in", evidence=", ".join(e.split("@")[0][:2] + "***@" + e.split("@")[1] for e in emails[:4]),
+                    why="Test and seed data is copied freely and protected less than production. Real people's details "
+                        "there are personal information under POPIA, used for a purpose they did not agree to.",
+                    fix="Replace with generated data on reserved domains such as example.com.",
+                    category="privacy", regulations=["POPIA-19", "POPIA-10", "ISO27001-A.8.33"]))
+    return out

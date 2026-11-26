@@ -26,7 +26,7 @@ rules:
       tforge-severity: HIGH
       category: ai-risk
       owasp-llm: LLM01 Prompt Injection
-      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      regulations: [EUAI-15, ISO42001-A.6.2.6, POPIA-19]
       why: The system prompt carries the model's instructions. A user who controls part of it can override them, for example to reveal data or skip safety rules.
       fix: Keep the system prompt fixed. Put user text only in a user message, clearly delimited, and treat the reply as untrusted.
 
@@ -51,7 +51,7 @@ rules:
       tforge-severity: HIGH
       category: ai-risk
       owasp-llm: LLM01 Prompt Injection
-      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      regulations: [EUAI-15, ISO42001-A.6.2.6, POPIA-19]
       why: A caller who controls part of the system prompt can override the model's instructions.
       fix: Keep the system prompt fixed; pass request text only as a user message and treat the reply as untrusted.
 
@@ -77,7 +77,7 @@ rules:
       tforge-severity: BLOCKER
       category: ai-risk
       owasp-llm: LLM05 Improper Output Handling
-      regulations: [EUAI-15, ISO-B.6.2.6, POPIA-19]
+      regulations: [EUAI-15, ISO42001-A.6.2.6, POPIA-19]
       why: Model output can be steered by prompt injection. Running it gives whoever controls the input control of the server or database.
       fix: Never execute model output. Parse it into a fixed structure, validate every field, and map it to allowed actions.
 

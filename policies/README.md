@@ -7,9 +7,8 @@ document a rule depends on is missing, that rule reports **NOT CHECKED**, never 
 |---|---|---|
 | `laws/` | POPIA (Act 4 of 2013, Government Gazette 37067); EU AI Act 2024/1689, EUR-Lex consolidated text of 27 Jul 2026 | Binding law. The EUR-Lex consolidation has no legal effect; the Official Journal text is authentic. |
 | `frameworks/` | NIST AI RMF 1.0 (AI 100-1); NIST AI RMF to ISO/IEC 42001 crosswalk | Official, free. The crosswalk maps to the FDIS draft of 42001, not the final text. |
+| ISO standards (not stored) | ISO/IEC 42001:2023, ISO/IEC 27001:2022, ISO 9001:2015, supplied by Stef | **Applied in full.** Every clause and Annex A control is listed in `src/code_reviewer/standards.py` with how the review covers it (automated, evidence or people). Numbers and titles were checked against the official texts. The PDFs are not committed: ISO texts are copyright, and the copies supplied carry licences issued to other organisations (one is single-user, copying and networking prohibited). TForge should buy its own copies (e.g. from SABS). |
 | `guides/` | ISO 42001 overview guide (third party, publisher unknown) | **Not the standard.** A summary. Use for orientation only; never cite as an ISO clause. |
 | `templates/` | 5 ISO 42001 sample templates from Governance Docs | **Blank templates, not TForge policy.** Some are previews only. |
 | `tforge/` | TForge's own approved policies | **Empty — still needed:** AI policy, privacy/POPIA policy, information security policy, acceptable use. |
 
-The official ISO/IEC 42001:2023 text is a paid standard and is not here. Checks that
-need its exact clause wording report NOT CHECKED until it is bought.

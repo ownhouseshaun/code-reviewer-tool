@@ -74,6 +74,41 @@ rules:
       why: The caller controls part of the SQL text and can read or change any data in the database.
       fix: Use placeholders ($1, ?) and pass values separately. For identifiers, check against an allow-list and quote them.
 
+  - id: TF-JS-SQL-FROM-REQUEST
+    # Pattern-only twin of TF-JS-SQL-STRING-BUILD. Taint analysis has an internal time limit and can silently
+    # drop findings in very large functions; this catches the direct cases every time.
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data flows into an SQL string
+    pattern-either:
+      - pattern: $DB.query($REQ.body.$F, ...)
+      - pattern: $DB.query($REQ.query.$F, ...)
+      - pattern: $DB.query($REQ.params.$F, ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  const { ..., $V, ... } = $REQ.body;
+                  ...
+              - pattern-inside: |
+                  const { ..., $V, ... } = $REQ.query;
+                  ...
+              - pattern-inside: |
+                  const $V = $REQ.body.$F;
+                  ...
+              - pattern-inside: |
+                  const $V = $REQ.query.$F;
+                  ...
+          - pattern-either:
+              - pattern: $DB.query($V, ...)
+              - pattern: $DB.query(`...${$V}...`, ...)
+              - pattern: $DB.query("..." + $V, ...)
+    metadata:
+      tforge-severity: BLOCKER
+      report-as: TF-JS-SQL-STRING-BUILD
+      category: injection
+      why: The caller controls part of the SQL text and can read or change any data in the database.
+      fix: Use placeholders ($1, ?) and pass values separately. Never run SQL text taken from a request.
+
   - id: TF-JS-CORS-ANY-ORIGIN
     languages: [javascript, typescript]
     severity: WARNING

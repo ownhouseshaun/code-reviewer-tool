@@ -19,7 +19,7 @@ rules:
     metadata:
       tforge-severity: MED
       category: privacy
-      regulations: [POPIA-19, POPIA-14, ISO-B.6.2.8]
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
       why: Logs are kept longer, copied more widely and protected less than the database. Personal information in them is a breach waiting to happen, and credentials in them are a leak.
       fix: Log an internal ID instead, or mask the value (e.g. j***@domain). Never log credentials.
 
@@ -38,7 +38,7 @@ rules:
     metadata:
       tforge-severity: MED
       category: privacy
-      regulations: [POPIA-19, POPIA-14, ISO-B.6.2.8]
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
       why: Logs are kept longer and protected less than the database; personal information and credentials in them leak easily.
       fix: Log an internal ID or a masked value. Never log credentials.
 

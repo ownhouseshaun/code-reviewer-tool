@@ -14,6 +14,7 @@ from code_reviewer.scanners.base import Scanner
 
 FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
+PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -124,7 +125,7 @@ def test_every_tforge_rule_has_a_planted_example():
     import re
     rules_dir = Path(__file__).parents[1] / "src" / "code_reviewer" / "rules" / "semgrep"
     ids = {m for f in rules_dir.glob("*.yml") for m in re.findall(r"id: (TF-[A-Z0-9-]+)", f.read_text())}
-    assert ids - PLANTED == set(), f"rules without a planted example: {ids - PLANTED}"
+    assert ids - PLANTED - PLANTED_TWINS == set(), f"rules without a planted example: {ids - PLANTED}"
 
 
 def test_report_json_has_schema_version(fixture_review):
@@ -216,3 +217,20 @@ def test_test_files_in_subfolders_count_as_tests(tmp_path):
     (tmp_path / "svc" / "test_app.py").write_text("def test_f():\n    assert True\n")
     review, _ = execute(tmp_path, "t", [])
     assert not any(f.rule_id == "HYG-NO-TESTS" for f in review.findings)
+
+
+def test_raw_sql_from_request_is_found_every_time(tmp_path):
+    """AEGIS showed taint analysis can silently time out in big files. The pattern twin must always fire."""
+    body = "\n".join(f"function helper{n}(a) {{ return a + {n}; }}" for n in range(300))
+    (tmp_path / "server.js").write_text(body + """
+app.post('/run', requireAdmin, async (req, res) => {
+  const { sql } = req.body;
+  const { rows } = await pool.query(sql);
+  res.json(rows);
+});
+""")
+    lines = []
+    for _ in range(3):
+        review, _ = execute(tmp_path, "t", [])
+        lines.append(sorted(f.line for f in review.findings if f.rule_id == "TF-JS-SQL-STRING-BUILD"))
+    assert lines[0] and lines.count(lines[0]) == 3, lines

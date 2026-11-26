@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class SemgrepScanner(Scanner):
         targets = [rel(root, p) for p in iter_files(root) if p.suffix.lower() not in BINARY_SUFFIXES]
         if not targets:
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, "no files to scan")
-        results, errors, scanned = [], [], 0
+        results, errors, scanned, timeouts = [], [], 0, []
         for i in range(0, len(targets), 400):
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
                 out = Path(tmp.name)
@@ -62,20 +63,23 @@ class SemgrepScanner(Scanner):
             data = json.loads(out.read_text())
             out.unlink()
             results += data.get("results", [])
+            timeouts += (data.get("time") or {}).get("fixpoint_timeouts", []) or []
             errors += [e for e in data.get("errors", []) if e.get("level") == "error"]
             scanned += len(data.get("paths", {}).get("scanned", []))
         if scanned == 0 and any(True for _ in iter_files(root, CODE_SUFFIXES)):
             raise RuntimeError("Semgrep scanned 0 files although the project has code")
         findings, seen = [], set()
         for r in results:
-            key = (r["check_id"], r["path"], r["start"]["line"] // 10)
+            meta = r["extra"].get("metadata", {})
+            rule = meta.get("report-as") or r["check_id"].split(".")[-1]
+            key = (rule, r["path"], r["start"]["line"] // 10)
             if key in seen:  # one report per rule per small block of code
                 continue
             seen.add(key)
             meta = r["extra"].get("metadata", {})
             sev = meta.get("tforge-severity") or r["extra"].get("severity", "WARNING")
             findings.append(Finding(
-                rule_id=r["check_id"].split(".")[-1],
+                rule_id=rule,
                 severity=Severity.parse(sev),
                 title=r["extra"]["message"].split("\n")[0],
                 file=rel(root, r["path"]), line=r["start"]["line"], tool="semgrep",
@@ -85,7 +89,25 @@ class SemgrepScanner(Scanner):
                 references=meta.get("references", []) + ([meta["owasp-llm"]] if meta.get("owasp-llm") else []),
                 regulations=meta.get("regulations", []),
             ))
+        # Data-flow analysis that ran out of time may have missed findings. Say so, per file, rather than
+        # letting an incomplete analysis look complete.
+        incomplete: dict[str, set[str]] = {}
+        for to in timeouts:
+            path = (to.get("location") or {}).get("path", "")
+            m = re.search(r"first: [\w.-]*\.([A-Z][\w-]+)", to.get("message", ""))
+            incomplete.setdefault(path, set()).add(m.group(1) if m else "data-flow rules")
+        for path, rules in sorted(incomplete.items()):
+            findings.append(Finding(
+                rule_id="ANALYSIS-INCOMPLETE", severity=Severity.MED,
+                title="Code too complex for complete data-flow analysis; some checks may have missed issues here",
+                file=rel(root, path), line=None, tool="semgrep", evidence="rules affected: " + ", ".join(sorted(rules)),
+                why="The data-flow analysis ran out of its time limit in this file. Simpler pattern checks still ran, "
+                    "but issues that need the data-flow analysis may not have been found.",
+                fix="Split very large functions or files (it also makes them easier to review), then run again.",
+                category="quality"))
         detail = f"{scanned} files scanned" + (f"; {len(errors)} could not be parsed" if errors else "")
+        if incomplete:
+            detail += f"; data-flow analysis incomplete in {len(incomplete)} file(s)"
         # Say plainly which code had no rules at all: "RAN" must not suggest coverage that isn't there.
         counts: dict[str, int] = {}
         for p in iter_files(root, CODE_SUFFIXES):

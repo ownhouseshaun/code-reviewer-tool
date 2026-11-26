@@ -143,7 +143,7 @@ class DataFlowScanner(Scanner):
                 why="Each provider is a separate operator that sees the prompts. Each needs a contract (POPIA s21) "
                     "and, outside South Africa, a transfer basis (s72). More providers means more places data can leak.",
                 fix="Consolidate on the approved provider, or record each one in the processor register.",
-                category="data-egress", regulations=["POPIA-21", "POPIA-72", "ISO-B.10.3"]))
+                category="data-egress", regulations=["POPIA-21", "POPIA-72", "ISO42001-A.10.3"]))
         broker = next((d for d in ai if "broker" in d["service"].lower()), None)
         if broker:
             findings.append(Finding(
@@ -152,7 +152,7 @@ class DataFlowScanner(Scanner):
                 why="A broker is an extra company in the path that sees every prompt and chooses which model "
                     "provider receives it. That is an extra operator (POPIA s21) and an unknown transfer (s72).",
                 fix="Call the approved provider directly, or record the broker and its sub-processors in the register.",
-                category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO-B.10.3"]))
+                category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO42001-A.10.3"]))
         findings += profile_checks(self.profile, root, inventory)
         result = ScannerResult(self.name, self.covers, Status.RAN,
                                f"{len(inventory)} outside service(s) found", findings)
@@ -193,7 +193,7 @@ def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
                     "go to a company the project has not approved, without a checked contract or transfer basis.",
                 fix="Remove the call or route it to an approved provider; if it should be allowed, add it to "
                     "ai.approved_providers in .code-reviewer.yml with the owner's sign-off.",
-                category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO-B.10.3"]))
+                category="ai-provider", regulations=["POPIA-21", "POPIA-72", "ISO42001-A.10.3"]))
         elif d["kind"] not in ("AI provider", "Other external host") and p.approved_services is not None \
                 and not _approved(d["service"], p.approved_services):
             out.append(Finding(
@@ -229,6 +229,6 @@ def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
                         why=f"The project profile allows only {', '.join(models)}. Code that names another model "
                             "can send prompts to it, often through a different provider.",
                         fix="Use an approved model, or add this one to ai.approved_models with the owner's sign-off.",
-                        category="ai-provider", regulations=["ISO-B.10.3", "POPIA-21"]))
+                        category="ai-provider", regulations=["ISO42001-A.10.3", "POPIA-21"]))
     return out
 

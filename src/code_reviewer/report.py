@@ -9,6 +9,7 @@ from pathlib import Path
 from . import __version__
 from .models import Finding, Review, Severity, Status
 from .fixes import FIX_EXAMPLES, language_of
+from . import standards
 from .regulations import CLAUSES, ORGANISATIONAL, clauses_for
 
 # Bump when report.json changes shape in a way readers must notice.
@@ -45,8 +46,9 @@ def policy_status(policies_dir: Path | None) -> list[tuple[str, str, str]]:
     rows.append(("POPIA and EU AI Act technical controls", Status.RAN if laws else Status.NOT_CHECKED,
                  f"Checked by the privacy, AI and data-flow rules against: {', '.join(laws)}" if laws
                  else "Source texts not on file."))
-    rows.append(("ISO/IEC 42001 clause-level checks", Status.NOT_CHECKED,
-                 "Official standard not purchased; only the NIST crosswalk and an unofficial guide are on file."))
+    rows.append(("ISO/IEC 42001:2023, ISO/IEC 27001:2022, ISO 9001:2015", Status.RAN,
+                 "Every clause and Annex A control is mapped (see Standards coverage). Numbering checked against the "
+                 "official texts; the texts themselves are not stored in the repository."))
     return rows
 
 
@@ -133,7 +135,7 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
 
     out += ["", "## 5. Compliance summary", "",
             "Automated checks only. \"No issues found\" means these checks found nothing, not that the "
-            "clause is met. Clauses marked * are cited from the NIST crosswalk (FDIS draft numbering).", "",
+            "clause is met.", "",
             "| Clause | Title | Result |", "|---|---|---|"]
     hits: dict[str, list[Finding]] = {}
     for f in fs:
@@ -147,6 +149,24 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
         else:
             res = "No issues found by automated checks"
         out.append(f"| {label} | {title} | {res} |")
+
+    out += ["", "### Standards coverage: every clause and control", "",
+            "Each clause and Annex A control of the three ISO standards, with how this review covers it. "
+            "**issues**: findings mapped to it. **clear**: checked, nothing found. **gap**: a required practice is "
+            "missing. **evidence**: this review supports it; people own the process. **people**: outside what a code "
+            "review can verify.", ""]
+    cov = standards.coverage(review)
+    for std, name in standards.STANDARD_NAMES.items():
+        rows = [c for c in cov if c["standard"] == std]
+        tally = {k: sum(1 for c in rows if c["status"] == k) for k in ("issues", "gap", "clear", "evidence", "people")}
+        out += [f"#### {name}", "",
+                f"{len(rows)} items: {tally['issues']} with issues, {tally['gap']} gaps, {tally['clear']} checked and clear, "
+                f"{tally['evidence']} supported by evidence, {tally['people']} for people.", "",
+                "| Ref | Title | Result | How it is covered |", "|---|---|---|---|"]
+        for c in rows:
+            res = {"issues": f"**issues ({c['findings']}, worst {c['worst']})**", "gap": "**gap**"}.get(c["status"], c["status"])
+            out.append(f"| {c['id']} | {c['title']} | {res} | {c['how']} |")
+        out.append("")
 
     out += ["", "### Checks a code review cannot do", "",
             "These need people and documents. They are listed on every report.", ""]
@@ -186,6 +206,7 @@ def to_json(review: Review, fail_at: Severity) -> str:
                      for r in review.results],
         "findings": [{**f.to_dict(), "clauses": clauses_for(f)} for f in review.findings],
         "data_destinations": [d for r in review.results for d in r.inventory],
+        "standards_coverage": standards.coverage(review),
         "accepted": [{**f.to_dict(), "exception": e} for f, e in review.accepted],
     }, indent=2)
 
