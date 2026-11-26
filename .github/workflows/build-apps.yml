@@ -14,7 +14,7 @@ jobs:
         include:
           - os: windows-latest
             name: Windows
-          - os: macos-14          # Apple Silicon; Semgrep has no Intel-Mac build
+          - os: macos-latest      # Apple Silicon; Semgrep has no Intel-Mac build
             name: macOS
           - os: ubuntu-22.04
             name: Linux
