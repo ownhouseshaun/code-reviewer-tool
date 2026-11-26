@@ -1,0 +1,40 @@
+# Builds the Docker image (command + web app) and tests both inside it.
+name: docker
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Dockerfile", "pyproject.toml", "src/**", ".github/workflows/docker.yml"]
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t code-reviewer .
+      - name: The command reviews the planted-flaw fixture with every scanner
+        run: |
+          set +e
+          docker run --rm -v "$PWD/tests/fixtures/vulnerable_app:/work:ro" -v "$PWD/out:/out" \
+            code-reviewer /work --out /out --no-ai
+          code=$?
+          set -e
+          test "$code" = 1   # the fixture must FAIL
+          python3 - <<'PY'
+          import json
+          d = json.load(open("out/review.json"))
+          s = {x["name"]: x["status"] for x in d["scanners"]}
+          print(s)
+          for n in ("secrets", "semgrep", "bandit", "pip-audit", "trivy"):
+              assert s[n] == "RAN", f"{n} did not run in the image: {s[n]}"
+          PY
+      - name: The web app starts, refuses anonymous access and serves its login page
+        run: |
+          docker volume create cr-data
+          docker run --rm -v cr-data:/data --entrypoint python code-reviewer -c \
+            "from code_reviewer.app.security import Users; from pathlib import Path; Users(Path('/data/users.json')).add('ci', 'ci-only-password-1234', admin=True)"
+          docker run -d --name web -p 8600:8600 -v cr-data:/data --entrypoint code-reviewer-web code-reviewer serve --host 0.0.0.0 --data /data
+          for i in $(seq 1 30); do curl -fs localhost:8600/healthz && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8600/)" = 303
+          curl -fs localhost:8600/login | grep -q "Sign in"
+          docker logs web

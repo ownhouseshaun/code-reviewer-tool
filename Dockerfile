@@ -1,15 +1,19 @@
 # code-reviewer with every scanner installed. Build on the server (it needs internet access once).
 FROM python:3.14-slim
 
-ARG GITLEAKS_VERSION=8.28.0
-ARG TRIVY_VERSION=0.67.2
+# "latest" looks up the newest official release; set a version to pin it, e.g. --build-arg TRIVY_VERSION=0.60.0
+ARG GITLEAKS_VERSION=latest
+ARG TRIVY_VERSION=latest
 
-RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates \
- && curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-    | tar -xz -C /usr/local/bin gitleaks \
- && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
-    | tar -xz -C /usr/local/bin trivy \
- && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+RUN set -eu; apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates; \
+    latest() { curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" | sed 's#.*/tag/v##'; }; \
+    GV="$GITLEAKS_VERSION"; [ "$GV" = latest ] && GV=$(latest gitleaks/gitleaks); \
+    TV="$TRIVY_VERSION"; [ "$TV" = latest ] && TV=$(latest aquasecurity/trivy); \
+    echo "gitleaks $GV, trivy $TV"; \
+    curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GV}/gitleaks_${GV}_linux_x64.tar.gz" | tar -xz -C /usr/local/bin gitleaks; \
+    curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TV}/trivy_${TV}_Linux-64bit.tar.gz" | tar -xz -C /usr/local/bin trivy; \
+    gitleaks version; trivy --version | head -1; \
+    apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/code-reviewer
 COPY pyproject.toml README.md ./
