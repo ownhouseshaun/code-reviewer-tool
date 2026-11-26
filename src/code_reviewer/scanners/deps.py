@@ -32,32 +32,86 @@ class PipAuditScanner(Scanner):
     name = "pip-audit"
     covers = "Known vulnerabilities in Python dependencies (PyPI advisory data)"
     tool = "pip-audit"
+    LOCKS = ("uv.lock", "poetry.lock", "pdm.lock")
 
-    def _req_files(self, root: Path) -> list[Path]:
-        return [p for p in iter_files(root) if re.fullmatch(r"requirements.*\.txt", p.name)]
+    def _sources(self, root: Path) -> list[Path]:
+        """requirements*.txt files, and pyproject.toml files (with their lock file when there is one)."""
+        return [p for p in iter_files(root)
+                if re.fullmatch(r"requirements.*\.txt", p.name) or p.name == "pyproject.toml"]
 
     def applies(self, root: Path) -> bool:
-        return bool(self._req_files(root))
+        return bool(self._sources(root))
+
+    def not_applicable_reason(self, root: Path) -> str:
+        return "no Python dependency files (requirements*.txt or pyproject.toml)"
+
+    @staticmethod
+    def _declared(path: Path) -> list[str]:
+        """Dependency lines as written. Files are only read: the project is never installed or built."""
+        text = path.read_text(errors="replace")
+        if path.name != "pyproject.toml":
+            return [l.strip() for l in text.splitlines()
+                    if l.strip() and not l.lstrip().startswith(("#", "-"))]
+        import tomllib
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return []
+        proj = data.get("project") or {}
+        deps = list(proj.get("dependencies") or [])
+        for extra in (proj.get("optional-dependencies") or {}).values():
+            deps += extra
+        poetry = ((data.get("tool") or {}).get("poetry") or {}).get("dependencies") or {}
+        for name, spec in poetry.items():
+            if name.lower() != "python":
+                v = spec if isinstance(spec, str) else (spec.get("version", "") if isinstance(spec, dict) else "")
+                deps.append(f"{name}=={v}" if re.fullmatch(r"\d[\w.]*", v or "") else f"{name}{v}")
+        # self-references such as "code-reviewer[app]" are the project itself, not a library
+        own = re.sub(r"[-_.]+", "-", str(proj.get("name", ""))).lower()
+        return [d for d in deps if re.sub(r"[-_.]+", "-", re.split(r"[\[<>=~!; ]", d, maxsplit=1)[0]).lower() != own]
+
+    @staticmethod
+    def _locked(lock: Path) -> list[str]:
+        import tomllib
+        try:
+            data = tomllib.loads(lock.read_text(errors="replace"))
+        except tomllib.TOMLDecodeError:
+            return []
+        out = []
+        for pkg in data.get("package", []):
+            src = pkg.get("source") or {}
+            if isinstance(src, dict) and (src.get("editable") or src.get("virtual") or src.get("directory")):
+                continue  # the project itself
+            if pkg.get("name") and pkg.get("version"):
+                out.append(f"{pkg['name']}=={pkg['version']}")
+        return out
 
     def scan(self, root: Path) -> ScannerResult:
-        findings, notes = [], []
-        for req in self._req_files(root):
-            text = req.read_text(errors="replace")
-            unpinned = [l for l in text.splitlines()
-                        if l.strip() and not l.lstrip().startswith(("#", "-")) and "==" not in l]
-            if unpinned:
-                findings.append(Finding(
-                    rule_id="DEP-UNPINNED", severity=Severity.MED,
-                    title=f"{len(unpinned)} dependencies are not pinned to an exact version",
-                    file=rel(root, req), line=None, tool="pip-audit",
-                    evidence=", ".join(l.strip() for l in unpinned[:6]),
-                    why="Unpinned versions can't be checked against advisories and change silently between installs.",
-                    fix="Pin exact versions (pip-compile or uv lock) and commit the lock file.",
-                    category="dependencies",
-                ))
-            pinned = [l for l in text.splitlines() if "==" in l and not l.lstrip().startswith("#")]
+        findings, notes, checked = [], [], 0
+        for src in self._sources(root):
+            lock = next((src.parent / l for l in self.LOCKS if (src.parent / l).exists()), None) \
+                if src.name == "pyproject.toml" else None
+            where = rel(root, lock or src)
+            if lock:
+                pinned = self._locked(lock)       # exact versions from the lock file: everything can be checked
+            else:
+                declared = self._declared(src)
+                if not declared:
+                    continue
+                pinned = [d for d in declared if "==" in d]
+                unpinned = [d for d in declared if "==" not in d]
+                if unpinned:
+                    findings.append(Finding(
+                        rule_id="DEP-UNPINNED", severity=Severity.MED,
+                        title=f"{len(unpinned)} Python dependencies are not pinned to an exact version",
+                        file=rel(root, src), line=None, tool="pip-audit",
+                        evidence=", ".join(unpinned[:6]) + (" ..." if len(unpinned) > 6 else ""),
+                        why="A version range can't be checked against advisories (which version gets installed is "
+                            "only decided at install time), and it changes silently between installs.",
+                        fix="Commit a lock file (uv lock, poetry lock or pip-compile) so every install uses the same, "
+                            "checked versions.", category="dependencies"))
             if not pinned:
-                notes.append(f"{rel(root, req)}: nothing pinned, so nothing could be checked")
+                notes.append(f"{where}: no exact versions, so nothing could be checked")
                 continue
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tmp:
                 tmp.write("\n".join(pinned) + "\n")
@@ -65,28 +119,32 @@ class PipAuditScanner(Scanner):
                         "-f", "json", "--progress-spinner", "off"], root)
             Path(tmp.name).unlink()
             if not proc.stdout.strip().startswith("{"):
-                notes.append(f"{rel(root, req)}: {proc.stderr.strip().splitlines()[-1][:160] if proc.stderr.strip() else 'no output'}")
+                notes.append(f"{where}: {proc.stderr.strip().splitlines()[-1][:160] if proc.stderr.strip() else 'no output'}")
                 continue
+            checked += len(pinned)
             for dep in json.loads(proc.stdout).get("dependencies", []):
                 vulns = {v["id"]: v for v in dep.get("vulns", [])}  # advisories can repeat
                 if not vulns:
                     continue
-                fixes = sorted({fv for v in vulns.values() for fv in v.get("fix_versions", [])},
-                               key=lambda s: [int(x) if x.isdigit() else 0 for x in s.split(".")])
+                # The lowest version on the installed line that fixes every advisory (1.30.0, not 2.2.0, for
+                # mcp 1.29.0): a major-version jump can break the project, as it would here.
+                target = _fix_version(dep["version"], [", ".join(v.get("fix_versions", [])) for v in vulns.values()])
                 ids = sorted(vulns)
                 findings.append(Finding(
                     rule_id=f"DEP-VULN-{dep['name']}", severity=Severity.HIGH,
                     title=f"{dep['name']} {dep['version']} has {len(ids)} known vulnerabilit{'y' if len(ids) == 1 else 'ies'}",
-                    file=rel(root, req), line=None, tool="pip-audit",
+                    file=where, line=None, tool="pip-audit",
                     evidence=f"{dep['name']}=={dep['version']}: {', '.join(ids)}",
                     why=(next(iter(vulns.values())).get("description") or "")[:400],
-                    fix=f"Upgrade to {fixes[-1] if fixes else 'a fixed version (none published yet)'} or later. {DEP_FIX}",
+                    fix=f"Upgrade to {target} or later. {DEP_FIX}" if target != "a fixed version" else
+                        f"No fixed version is published yet. {DEP_FIX}",
                     category="dependencies",
                     references=[f"https://osv.dev/vulnerability/{i}" for i in ids],
                 ))
-        failed = [n for n in notes if "nothing pinned" not in n]
+        failed = [n for n in notes if "nothing could be checked" not in n]
         status = Status.FAILED if failed else Status.RAN
-        return ScannerResult(self.name, self.covers, status, "; ".join(notes), findings)
+        detail = f"{checked} exact version(s) checked" + (f"; {'; '.join(notes)}" if notes else "")
+        return ScannerResult(self.name, self.covers, status, detail, findings)
 
 
 class NpmAuditScanner(Scanner):

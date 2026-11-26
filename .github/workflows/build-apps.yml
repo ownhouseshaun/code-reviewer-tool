@@ -26,10 +26,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - name: Install
+      - name: Install (exact versions from uv.lock)
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install ".[desktop]" pyinstaller
+          python -m pip install --upgrade pip uv
+          uv export --frozen --no-dev --extra desktop --no-emit-project -o locked-requirements.txt
+          pip install --require-hashes -r locked-requirements.txt
+          pip install --no-deps .
+          pip install pyinstaller
       - name: Build the app
         run: pyinstaller packaging/code_reviewer.spec --noconfirm
       - name: Add gitleaks and Trivy (latest official releases)

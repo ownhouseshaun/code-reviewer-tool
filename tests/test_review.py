@@ -376,3 +376,23 @@ def test_old_reviews_get_the_new_wording():
     assert verdict_of({"passed": True, "counts": {}})["title"] == "Ready to release"
     assert verdict_of({"passed": False, "counts": {"BLOCKER": 2}})["title"] == "Blocked"
     assert verdict_of({"passed": False, "counts": {"BLOCKER": 0, "HIGH": 3}})["title"] == "Not ready yet"
+
+
+def test_pip_audit_reads_pyproject_and_lock_files(tmp_path):
+    from code_reviewer.scanners.deps import PipAuditScanner
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\ndependencies = ["requests>=2", "flask==3.0.0"]\n'
+        '[project.optional-dependencies]\napp = ["demo[extra]", "jinja2~=3.1"]\n')
+    declared = PipAuditScanner._declared(tmp_path / "pyproject.toml")
+    assert declared == ["requests>=2", "flask==3.0.0", "jinja2~=3.1"]     # the project itself is left out
+    (tmp_path / "uv.lock").write_text(
+        '[[package]]\nname = "demo"\nversion = "0.1"\nsource = { editable = "." }\n\n'
+        '[[package]]\nname = "requests"\nversion = "2.32.3"\nsource = { registry = "https://pypi.org/simple" }\n')
+    assert PipAuditScanner._locked(tmp_path / "uv.lock") == ["requests==2.32.3"]
+    assert PipAuditScanner().applies(tmp_path)
+
+
+def test_upgrade_advice_stays_on_the_installed_line():
+    from code_reviewer.scanners.deps import _fix_version
+    # mcp 1.29.0: every advisory is fixed in 1.30.0 and 2.2.0; 2.x would break Semgrep
+    assert _fix_version("1.29.0", ["1.30.0, 2.2.0"] * 5) == "1.30.0"

@@ -46,8 +46,11 @@ def extract_zip(zip_path: Path, dest: Path, skipped: list[str] | None = None) ->
             raise IntakeError(f"The zip has {len(infos):,} entries; the limit is {MAX_FILES:,}.")
         total = 0
         for info in infos:
+            # Windows' Compress-Archive writes folders with backslashes ("tests\\fixtures\\app.py"). Without this,
+            # each such entry becomes one oddly named file and folder-based rules (skip lists, tests) stop matching.
+            info.filename = info.filename.replace("\\", "/")
             name = info.filename
-            parts = PurePosixPath(name.replace("\\", "/")).parts
+            parts = PurePosixPath(name).parts
             if name.startswith(("/", "\\")) or (parts and ":" in parts[0]) or ".." in parts:
                 raise IntakeError(f"The zip contains an unsafe path ({name!r}) and was rejected.")
             mode = info.external_attr >> 16

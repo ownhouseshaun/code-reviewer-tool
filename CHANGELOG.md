@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.3 (2026-11-26)
+- Fixed: zips made on Windows (Compress-Archive stores folders with backslashes) were unpacked as single oddly named
+  files, so skip lists and test-code rules did not match. A clean project could look full of critical issues.
+- pip-audit now also reads pyproject.toml and lock files (uv.lock, poetry.lock, pdm.lock), not only requirements*.txt.
+  Locked versions are checked exactly; version ranges are reported as not pinned. Files are only read, never installed.
+  Its upgrade advice stays on the installed line (mcp 1.29.0 -> 1.30.0, not 2.2.0, which would break Semgrep).
+- The project now has a uv.lock. CI, the Docker image and the installers install exactly those versions (with file
+  hashes), and CI fails if the lock is out of date.
+- Semgrep 1.187 pins versions of mcp, opentelemetry and wcmatch with published vulnerabilities; fixed versions are
+  forced instead (tool.uv override-dependencies). All tests pass and a before/after review of a real project gives
+  identical findings. The self-review is now clean: no critical, high or medium issues.
+
 ## 0.8.2 (2026-11-26)
 - The result is graded instead of PASS/FAIL: Ready to release, Not ready yet (high issues to fix or record with an
   owner and due date), Blocked (critical issues must be fixed) or Incomplete (a check could not run). What stops a

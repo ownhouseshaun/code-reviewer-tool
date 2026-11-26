@@ -7,7 +7,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv -p 3.14 && uv pip install -e '.[dev]'
+      - run: uv lock --check -p 3.14            # uv.lock matches pyproject.toml
+      - run: uv sync --frozen -p 3.14 --extra dev   # exactly the locked versions
       - run: .venv/bin/pytest -q
       - run: .venv/bin/code-reviewer --no-ai
       # Keep the report only when something failed, and only briefly: artifact storage counts against the account quota.
