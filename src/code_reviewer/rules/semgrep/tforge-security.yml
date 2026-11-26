@@ -82,6 +82,10 @@ rules:
       - metavariable-regex:
           metavariable: $X
           regex: (?i).*(token|secret|password|api_?key|cred).*
+      # "user:password" encoded is how an HTTP Basic login header is built (sent over TLS), not a way of storing it
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?s)^(?!.*(f["'][^"']*\}:\{|["'][^"']*:["']\s*\+)).*
     metadata:
       tforge-severity: HIGH
       category: cryptography

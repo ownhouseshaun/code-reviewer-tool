@@ -6,6 +6,9 @@ Uploaded code is untrusted. These rules apply to every source:
   compression-ratio cap against zip bombs. Links (symlinks) are never created or followed: they are skipped
   and listed in the report, so the rest of the project is still reviewed.
 - Repository URLs must be https and on an allowed host, so the web app cannot be used to reach internal systems.
+- Private repositories use a read-only access token kept outside the app's pages (OS key store or server
+  environment). It is passed to git in its environment, never on the command line or in the link, and is
+  removed from any error message.
 - The extracted copy lives in a temporary folder that is deleted when the review ends.
 """
 
@@ -91,9 +94,24 @@ def check_git_url(url: str) -> str:
     return url.strip()
 
 
-def clone_repo(url: str, ref: str | None, dest: Path) -> Path:
+TOKEN_USER = {"github.com": "x-access-token", "bitbucket.org": "x-token-auth"}
+
+
+def _auth_env(url: str, token: str | None) -> dict[str, str]:
+    """git reads this header from its environment, so the token never appears in the process list or the URL."""
+    if not token:
+        return {}
+    import base64
+    host = (urlparse(url).hostname or "").lower()
+    user = TOKEN_USER.get(host, "x-access-token")
+    basic = base64.b64encode(f"{user}:{token}".encode()).decode()   # the HTTP Basic login format git expects
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.https://{host}/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}"}
+
+
+def clone_repo(url: str, ref: str | None, dest: Path, token: str | None = None) -> Path:
     url = check_git_url(url)
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo"}
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo", **_auth_env(url, token)}
     cmd = ["git", "-c", "protocol.file.allow=never", "-c", "core.hooksPath=/dev/null", "clone", "--quiet",
            "--no-recurse-submodules", url, str(dest)]
     try:
@@ -104,8 +122,19 @@ def clone_repo(url: str, ref: str | None, dest: Path) -> Path:
     except FileNotFoundError:
         raise IntakeError("git is not installed on this machine. Download the repository as a zip instead.")
     except subprocess.CalledProcessError as exc:
-        raise IntakeError("The repository could not be fetched. If it is private, download it as a zip instead. "
-                          f"({(exc.stderr or '').strip().splitlines()[-1][:160] if exc.stderr else 'git failed'})")
+        last = (exc.stderr or "").strip().splitlines()[-1][:160] if exc.stderr else "git failed"
+        if token:
+            last = last.replace(token, "[token]")
+        private = any(w in last.lower() for w in ("authentication", "not found", "could not read username", "403", "401"))
+        if private and not token:
+            hint = ("It looks private. Ask an administrator to add a read-only access token for "
+                    f"{urlparse(url).hostname} (see Settings), or download the repository as a zip.")
+        elif private:
+            hint = ("The access token was refused or cannot see this repository. Check that it has read access to it "
+                    "and has not expired, or download the repository as a zip.")
+        else:
+            hint = "Check the link and branch, or download the repository as a zip."
+        raise IntakeError(f"The repository could not be fetched. {hint} (git said: {last})")
     except subprocess.TimeoutExpired:
         raise IntakeError("Fetching the repository took too long.")
     return dest

@@ -10,6 +10,13 @@ from .base import Scanner, iter_files, rel
 
 CODE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".cs", ".rb", ".php")
 LARGE_FILE_LINES = 1500
+# Visa, Mastercard (51-55 and 2221-2720), Amex, Discover; checked with the Luhn checksum before reporting.
+CARD = re.compile(r"(?<![\d.])(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|2(?:22[1-9]|2[3-9]\d|[3-6]\d\d|7[01]\d|720)\d{12}|"
+                  r"3[47]\d{13}|6(?:011|5\d\d)\d{12})(?![\d.])")
+# The card schemes' published test numbers are meant to be in test code.
+TEST_CARDS = {"4111111111111111", "4242424242424242", "4012888888881881", "4000056655665556", "5555555555554444",
+              "5105105105105100", "5200828282828210", "2223003122003222", "378282246310005", "371449635398431",
+              "6011111111111117", "6011000990139424", "4000000000000002", "4000000000009995"}
 SA_ID = re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}[01][89]\d(?!\d)")
 NO_TEXT = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".lock",
            ".lockb", ".svg", ".pyc", ".mp4", ".webp"}
@@ -89,6 +96,16 @@ class HygieneScanner(Scanner):
             except (OSError, UnicodeDecodeError):
                 continue
             for n, line in enumerate(text.splitlines(), 1):
+                for m in CARD.finditer(line):
+                    if _luhn(m.group()) and m.group() not in TEST_CARDS:
+                        f.append(Finding(
+                            "PII-CARD-NUMBER", Severity.HIGH, "Valid payment card number written in a file",
+                            rel(root, p), n, "built-in", evidence=m.group()[:4] + "********" + m.group()[-4:],
+                            why="It passes the card checksum and has a real card prefix. Storing card numbers in code, "
+                                "seed data or logs breaks PCI DSS and exposes the card holder.",
+                            fix="Remove it and rotate anything it was used for. Tests should use the card schemes' "
+                                "published test numbers (e.g. 4242 4242 4242 4242).",
+                            category="privacy", regulations=["POPIA-19", "PCI-3"]))
                 for m in SA_ID.finditer(line):
                     if _luhn(m.group()):
                         f.append(Finding(

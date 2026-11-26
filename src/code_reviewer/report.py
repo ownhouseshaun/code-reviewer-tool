@@ -123,6 +123,8 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
         out.append(f"| {r.name} | {r.covers} | **{r.status}** | {r.detail or f'{len(r.findings)} finding(s)'} |")
 
     inventory = [d for r in review.results for d in r.inventory]
+    if review.profile_effects:
+        out += ["", "### How the project profile shaped this review", ""] + [f"- {e}" for e in review.profile_effects]
     out += ["", "## 4. Where data goes", ""]
     if inventory:
         out += ["Every outside service the code talks to. Each needs a contract (POPIA s21) and, if outside "
@@ -203,6 +205,7 @@ def to_json(review: Review, fail_at: Severity) -> str:
                      for r in review.results],
         "findings": [{**f.to_dict(), "clauses": clauses_for(f)} for f in review.findings],
         "data_destinations": [d for r in review.results for d in r.inventory],
+        "profile_effects": review.profile_effects,
         "standards_coverage": standards.coverage(review),
         "accepted": [{**f.to_dict(), "exception": e} for f, e in review.accepted],
     }, indent=2)

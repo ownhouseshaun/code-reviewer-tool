@@ -345,3 +345,14 @@ def test_compliance_table_and_coverage_agree(fixture_review):
         label = report.CLAUSES[code][0]
         line = next(l for l in md.splitlines() if l.startswith(f"| {label} |"))
         assert (f"{n} finding(s)" in line) if n else ("No issues found" in line), (code, n, line)
+
+
+def test_basic_auth_headers_are_not_base64_storage(tmp_path):
+    """Encoding "user:token" builds an HTTP Basic login header; storing a secret as base64 is still flagged."""
+    (tmp_path / "auth.py").write_text(
+        "import base64\n"
+        "def header(user, token):\n    return 'Basic ' + base64.b64encode(f'{user}:{token}'.encode()).decode()\n"
+        "def store(db, api_token):\n    db.save(base64.b64encode(api_token.encode()))\n")
+    review, _ = execute(tmp_path, "t", [])
+    lines = sorted(f.line for f in review.findings if f.rule_id == "TF-WEAK-ENCODING-AS-ENCRYPTION")
+    assert lines == [5]

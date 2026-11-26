@@ -227,3 +227,108 @@ def test_full_review_of_a_folder_in_the_installed_app(tmp_path):
     st = c.get(f"/runs/{rid}/status").json()
     assert st["state"] == "done" and st["outcome"]["counts"]["BLOCKER"] > 0
     assert FIXTURE.joinpath("app.py").exists()  # a folder review never touches the folder
+
+
+# --- managing projects, time, private repositories --------------------------------------------------------
+
+def _new_project(c, name="Delete Me"):
+    r = c.post("/projects", data={"name": name, "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    return r.headers["location"].split("/")[2].split("?")[0]
+
+
+def test_admin_deletes_a_project_and_its_reviews(web):
+    app, c = web
+    _login(c)
+    pid = _new_project(c)
+    rid = app.state.store.new_run(pid, "x.zip", "shaun")
+    app.state.store.update_run(rid, state="error", error="test")
+    page = c.get(f"/projects/{pid}").text
+    assert "Delete this project" in page
+    csrf = _csrf(page)
+    assert c.post(f"/projects/{pid}/delete", data={"csrf": csrf, "confirm_name": "wrong"}).status_code == 400
+    r = c.post(f"/projects/{pid}/delete", data={"csrf": csrf, "confirm_name": "Delete Me"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert c.get(f"/projects/{pid}").status_code == 404 and c.get(f"/runs/{rid}").status_code == 404
+    assert "Deleted the project" in c.get(r.headers["location"]).text
+
+
+def test_viewers_cannot_delete(web):
+    app, c = web
+    _login(c, "viewer", VIEWER_PW)
+    pid = _new_project(c, "Keep Me")
+    page = c.get(f"/projects/{pid}").text
+    assert "Delete this project" not in page
+    assert c.post(f"/projects/{pid}/delete", data={"csrf": _csrf(page), "confirm_name": "Keep Me"}).status_code == 403
+
+
+def test_a_single_review_can_be_deleted(web):
+    app, c = web
+    _login(c)
+    pid = _new_project(c, "Runs")
+    rid = app.state.store.new_run(pid, "x.zip", "shaun")
+    app.state.store.update_run(rid, state="error", error="could not run")
+    page = c.get(f"/runs/{rid}").text
+    assert "Delete this review" in page
+    assert c.post(f"/runs/{rid}/delete", data={"csrf": _csrf(page)}, follow_redirects=False).status_code == 303
+    assert c.get(f"/runs/{rid}").status_code == 404 and c.get(f"/projects/{pid}").status_code == 200
+
+
+def test_times_are_shown_in_south_african_time(web):
+    from code_reviewer import timefmt
+    assert timefmt.local("2026-11-26 10:53 UTC") == "2026-11-26 12:53 SAST"   # older records convert
+    assert timefmt.stamp().endswith("SAST")
+    app, c = web
+    _login(c)
+    _new_project(c, "Clock")
+    assert "SAST" in c.get("/").text and " UTC" not in c.get("/").text
+
+
+def test_reviews_list_project_names_and_update_last_change(web):
+    app, c = web
+    _login(c)
+    pid = _new_project(c, "Nice Name")
+    app.state.store.new_run(pid, "x.zip", "shaun")
+    home = c.get("/").text
+    assert "<td>Nice Name</td>" in home
+
+
+def test_profile_form_saves_the_new_settings_and_starts_closed(web):
+    _, c = web
+    _login(c)
+    pid = _new_project(c, "Settings")
+    page = c.get(f"/projects/{pid}?new=1").text
+    assert '<details class="section" id="profile" open>' in page          # a new project opens the profile once
+    c.post(f"/projects/{pid}/profile-form", data={
+        "csrf": _csrf(page), "owner": "Shaun", "description": "Agent platform", "stage": "existing",
+        "exposure": "internal", "users_staff": "on", "regions": "ZA", "gate": "strict", "test_code": "strict",
+        "skip": "vendor", "notes": "uses DeepSeek on purpose"})
+    page = c.get(f"/projects/{pid}").text
+    assert '<details class="section" id="profile" >' in page   # closed by default, even with profile notes
+    assert 'value="Agent platform"' in page and 'value="vendor"' in page and 'value="uses DeepSeek on purpose"' in page
+    assert re.search(r'value="strict" selected>Strict: fail', page)
+
+
+def test_private_repository_token_stays_out_of_the_command_line(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw.get("env", {})))
+        raise intake.subprocess.CalledProcessError(128, cmd, stderr="fatal: Authentication failed for repo")
+    monkeypatch.setattr(intake.subprocess, "run", fake_run)
+    token = "tok_" + secrets.token_hex(8)
+    with pytest.raises(intake.IntakeError) as exc:
+        intake.clone_repo("https://github.com/acme/private", None, Path("/tmp/x"), token)
+    cmd, env = calls[0]
+    assert token not in " ".join(cmd) and token not in str(exc.value)
+    assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraHeader"
+    assert "refused" in str(exc.value)
+    with pytest.raises(intake.IntakeError) as exc2:
+        intake.clone_repo("https://github.com/acme/private", None, Path("/tmp/x"))
+    assert "access token" in str(exc2.value) and "Settings" in str(exc2.value)
+
+
+def test_web_app_reads_repository_tokens_from_the_environment(monkeypatch):
+    from code_reviewer.app.security import GitTokens
+    monkeypatch.setenv("CODE_REVIEWER_GITHUB_TOKEN", "abc")
+    t = GitTokens("web")
+    assert t.get("github.com") == "abc" and t.get("bitbucket.org") is None and t.get("evil.example") is None

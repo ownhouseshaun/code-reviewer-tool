@@ -47,8 +47,9 @@ def validate_profile_text(text: str) -> list[str]:
 
 
 class Worker:
-    def __init__(self, store: Store, ai_settings: Callable[[], dict | None]):
-        self.store, self.ai_settings = store, ai_settings
+    def __init__(self, store: Store, ai_settings: Callable[[], dict | None],
+                 git_token: Callable[[str], str | None] = lambda _host: None):
+        self.store, self.ai_settings, self.git_token = store, ai_settings, git_token
         self.q: queue.Queue[Job] = queue.Queue()
         threading.Thread(target=self._loop, daemon=True, name="review-worker").start()
 
@@ -81,8 +82,10 @@ class Worker:
                         log(f"Skipped {len(skipped)} link(s) in the zip (links are never followed): "
                             + ", ".join(skipped[:5]) + (" ..." if len(skipped) > 5 else ""))
                 elif job.kind == "git":
-                    log("Fetching the repository")
-                    root = intake.clone_repo(job.value, job.ref, work / "src")
+                    from urllib.parse import urlparse
+                    token = self.git_token((urlparse(job.value).hostname or "").lower())
+                    log("Fetching the repository" + (" (using the stored access token)" if token else ""))
+                    root = intake.clone_repo(job.value, job.ref, work / "src", token)
                 else:
                     root = intake.check_folder(job.value)
             except intake.IntakeError as exc:
@@ -93,6 +96,7 @@ class Worker:
             notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped] if job.kind == "zip" else []
             outcome = run_review(root, name, self.store.report_dir(job.rid), prof, ai=job.ai,
                                  ai_settings=self.ai_settings(), progress=log, extra_notes=notes)
+            self.store.touch(job.pid)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,
                 "ai": outcome.ai_status, "stage": outcome.stage, "draft": bool(outcome.draft)})

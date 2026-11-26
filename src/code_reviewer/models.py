@@ -85,6 +85,7 @@ class Review:
     started: str
     results: list[ScannerResult]
     accepted: list[tuple[Finding, dict]] = field(default_factory=list)
+    profile_effects: list[str] = field(default_factory=list)   # how the project profile changed this review
 
     @property
     def findings(self) -> list[Finding]:

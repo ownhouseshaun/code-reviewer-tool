@@ -6,13 +6,12 @@ from __future__ import annotations
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 import os
 
-from . import __version__, baseline, profile, report, summary
+from . import __version__, baseline, policy, profile, report, summary, timefmt
 from .models import Finding, Review, ScannerResult, Severity, Status
 from .scanners import default_scanners
 from .scanners.base import OUTPUT_MARKER
@@ -68,7 +67,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
                extra_notes: list[str] | None = None) -> Outcome:
     """Run every check on the code in `root` and write both outputs to `out`."""
     prof = prof if prof is not None else profile.load(root)
-    fail_at = fail_at or (Severity.MED if prof.stage == "new" else Severity.HIGH)
+    fail_at = fail_at or policy.gate_for(prof)
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / OUTPUT_MARKER).write_text("Reports written by code-reviewer. This folder is never scanned.\n")
@@ -80,7 +79,8 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
     ai_status = "off"
     if ai_dry_run or (prof.ai_review_allowed and ai):
         from .ai.review import AIReviewer
-        reviewer = AIReviewer(**(ai_settings or {}))
+        context = "; ".join(x for x in (prof.description, prof.notes) if x) if prof.present else ""
+        reviewer = AIReviewer(**(ai_settings or {}), context=context)
         if ai_dry_run:
             (out / "ai-payload.txt").write_text(reviewer.payload(root, review.findings))
             ai_status = "dry run: payload written, nothing sent"
@@ -144,8 +144,9 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
     # Test code does not ship. Risky patterns there (eval in a test, Math.random for a test ID, asserts) are noted
     # at LOW so they never fail a review on their own. Secrets are the exception: a real key in a test still leaks.
     from .scanners.dataflows import _is_test
+    relaxed_tests = not (prof.present and prof.test_code == "strict")
     for r in results:
-        if r.name not in ("semgrep", "bandit"):
+        if r.name not in ("semgrep", "bandit") or not relaxed_tests:
             continue
         kept_findings = []
         for f in r.findings:
@@ -163,12 +164,14 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
         for r in results:
             r.findings = [f for f in r.findings if not any(f.file.startswith(d + "/") for d in report_dirs)]
     _scrub([f for r in results for f in r.findings])  # before baseline matching, so fingerprints are stable
-    excluded = baseline.load_excludes(root)
+    excluded = baseline.load_excludes(root) + (prof.skip_paths if prof.present else [])
     if excluded:
         for r in results:
             r.findings = [f for f in r.findings if not any(f.file == e or f.file.startswith(e.rstrip("/") + "/")
                                                            for e in excluded)]
     results.append(_profile_result(prof))
+    effects = policy.apply(results, prof)
+    results[-1].detail += ("; " if results[-1].detail else "") + f"{len(effects)} profile setting(s) applied" if effects else ""
     accepted, notes = baseline.load(root)
     notes += [f"path excluded from findings: {e}" for e in excluded]
     kept = []
@@ -177,8 +180,8 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
         kept += ok
     _add_context(root, [f for r in results for f in r.findings] + [f for f, _ in kept])
     review = Review(target=label, commit=_commit(root),
-                    started=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-                    results=results, accepted=kept)
+                    started=timefmt.stamp(),
+                    results=results, accepted=kept, profile_effects=effects)
     return review, notes
 
 

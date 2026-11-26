@@ -11,14 +11,15 @@ import json
 import re
 import secrets
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
+
+from .. import timefmt
 
 _LOCK = threading.RLock()
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return timefmt.stamp()
 
 
 def slug(name: str) -> str:
@@ -65,6 +66,40 @@ class Store:
                 {"id": pid, "name": name, "created": _now(), "updated": _now(), "created_by": created_by}, indent=1))
             return pid
 
+    def touch(self, pid: str) -> None:
+        """Record that something changed in the project (a review ran, the profile was saved)."""
+        with _LOCK:
+            meta = self.project(pid)
+            meta["updated"] = _now()
+            (self._pdir(pid) / "project.json").write_text(json.dumps(meta, indent=1))
+
+    def delete_project(self, pid: str) -> int:
+        """Delete a project, its profile and every review of it. Returns how many reviews were removed."""
+        import shutil
+        with _LOCK:
+            d = self._pdir(pid)
+            if not (d / "project.json").exists():
+                raise KeyError(pid)
+            gone = 0
+            for r in self.runs(pid, limit=100_000):
+                if r.get("state") in ("queued", "running"):
+                    raise RuntimeError("A review of this project is still running. Wait for it to finish.")
+            for r in self.runs(pid, limit=100_000):
+                shutil.rmtree(self._rdir(r["id"]), ignore_errors=True)
+                gone += 1
+            shutil.rmtree(d)
+            return gone
+
+    def delete_run(self, rid: str) -> str:
+        """Delete one review and its reports. Returns the project id."""
+        import shutil
+        with _LOCK:
+            r = self.run(rid)
+            if r.get("state") in ("queued", "running"):
+                raise RuntimeError("This review is still running. Wait for it to finish.")
+            shutil.rmtree(self._rdir(rid))
+            return r["project"]
+
     def profile_text(self, pid: str) -> str:
         return (self._pdir(pid) / "profile.yml").read_text()
 
@@ -84,7 +119,7 @@ class Store:
 
     def new_run(self, pid: str, source: str, started_by: str = "") -> str:
         with _LOCK:
-            rid = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+            rid = timefmt.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
             d = self._rdir(rid)
             d.mkdir()
             self._write_run(rid, {"id": rid, "project": pid, "source": source, "started": _now(),

@@ -31,6 +31,11 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;bord
 details summary{cursor:pointer;font-weight:600}.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 .tabs label{margin:0;font-weight:400;padding:6px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
 .notice{padding:10px 14px;border-radius:8px;margin-bottom:16px}
+button.danger{background:var(--fail);color:#fff}.help{color:var(--muted);font-size:13px;margin:2px 0 0}
+details.section>summary{font-size:18px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details.section>summary::after{content:"Show \25BE";font-size:14px;font-weight:400;color:var(--accent)}
+details.section[open]>summary::after{content:"Hide \25B4"}details.section[open]>summary{margin-bottom:12px}
+fieldset{border:1px solid var(--line);border-radius:8px;padding:4px 16px 14px;margin:14px 0}legend{font-weight:700;padding:0 6px}
 </style>
 </head>
 <body>

@@ -4,7 +4,7 @@
 {% block body %}
 <p><a href="/projects/{{ project.id }}">&larr; {{ project.name }}</a></p>
 <h1>Review of {{ project.name }}</h1>
-<p class="muted">Started {{ run.started }} · code from {{ run.source }}</p>
+<p class="muted">Started {{ run.started|local }} · code from {{ run.source }}</p>
 
 {% if run.state in ['queued', 'running'] %}
   <div class="banner warn">Reviewing… this page updates by itself.</div>
@@ -34,4 +34,12 @@
 <details {% if run.state != 'done' %}open{% endif %}><summary>Progress log</summary>
 <pre class="log">{% for line in run.log %}{{ line }}
 {% endfor %}</pre></details>
+{% if can_delete and run.state not in ['queued', 'running'] %}
+<details style="margin-top:20px"><summary>Delete this review</summary>
+  <form method="post" action="/runs/{{ run.id }}/delete" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p class="muted">Removes this review and its reports. The project and its other reviews stay.</p>
+    <button class="danger" type="submit">Delete this review</button>
+  </form>
+</details>{% endif %}
 {% endblock %}
