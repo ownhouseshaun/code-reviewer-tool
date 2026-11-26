@@ -2,8 +2,9 @@
 
 Uploaded code is untrusted. These rules apply to every source:
 - It is only read, never run. No install scripts, no builds, no tests.
-- Zips are checked before extraction: no absolute paths, no "..", no links, a file-count and size cap, and a
-  compression-ratio cap against zip bombs.
+- Zips are checked before extraction: no absolute paths, no "..", a file-count and size cap, and a
+  compression-ratio cap against zip bombs. Links (symlinks) are never created or followed: they are skipped
+  and listed in the report, so the rest of the project is still reviewed.
 - Repository URLs must be https and on an allowed host, so the web app cannot be used to reach internal systems.
 - The extracted copy lives in a temporary folder that is deleted when the review ends.
 """
@@ -28,8 +29,10 @@ class IntakeError(ValueError):
     """The code could not be accepted; the message is safe to show to the user."""
 
 
-def extract_zip(zip_path: Path, dest: Path) -> Path:
-    """Extract a zip safely and return the project root (the single top folder if there is one)."""
+def extract_zip(zip_path: Path, dest: Path, skipped: list[str] | None = None) -> Path:
+    """Extract a zip safely and return the project root (the single top folder if there is one).
+    Links are skipped and their names appended to `skipped`."""
+    skipped = skipped if skipped is not None else []
     try:
         zf = zipfile.ZipFile(zip_path)
     except zipfile.BadZipFile:
@@ -46,7 +49,8 @@ def extract_zip(zip_path: Path, dest: Path) -> Path:
                 raise IntakeError(f"The zip contains an unsafe path ({name!r}) and was rejected.")
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
-                raise IntakeError(f"The zip contains a link ({name!r}); links are not accepted.")
+                skipped.append(name)
+                continue
             total += info.file_size
             if total > MAX_TOTAL_BYTES:
                 raise IntakeError("The zip is too large once unpacked.")
@@ -55,6 +59,8 @@ def extract_zip(zip_path: Path, dest: Path) -> Path:
         dest.mkdir(parents=True, exist_ok=True)
         root = dest.resolve()
         for info in infos:
+            if stat.S_ISLNK(info.external_attr >> 16):
+                continue  # never create or follow links
             target = (dest / info.filename).resolve()
             if root not in target.parents and target != root:
                 raise IntakeError(f"The zip contains an unsafe path ({info.filename!r}).")

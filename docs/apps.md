@@ -6,7 +6,7 @@ All three call the same engine and give the same result.
 |---|---|---|
 | Command | developers, deploy pipelines | `code-reviewer` in the project folder |
 | Installed app | anyone, on their own PC | Install from the Windows `.exe`, macOS `.dmg` or Linux `.tar.gz`, then open "Code Reviewer" |
-| Web app | the team, through a browser on the office network | `code-reviewer-web serve --host 0.0.0.0` on the server |
+| Web app | testing on your own PC now; later the team, on a dedicated server | Docker Desktop on your PC (below) |
 
 ## Installers
 
@@ -22,7 +22,22 @@ Download the installers from the workflow run's artifacts.
 
 Code signing (Windows certificate, Apple Developer ID) removes those warnings; it is a paid step for later.
 
-## Web app
+## Web app: test on your own PC first
+
+Don't run it on a shared or production server (such as ATLAS) while it is being tested. With Docker Desktop, in PowerShell:
+
+```powershell
+git clone https://github.com/ownhouseshaun/code-reviewer-tool.git "$HOME\code-reviewer-tool"
+cd "$HOME\code-reviewer-tool"; docker build -t code-reviewer .
+docker volume create cr-data
+docker run -it --rm -v cr-data:/data --entrypoint code-reviewer-web code-reviewer add-user shaun --admin --data /data
+docker run -d --name code-reviewer-web -p 127.0.0.1:8600:8600 -v cr-data:/data --entrypoint code-reviewer-web code-reviewer serve --host 0.0.0.0 --data /data
+```
+
+Then open http://localhost:8600 (reachable from this PC only). Remove it with `docker rm -f code-reviewer-web`,
+`docker volume rm cr-data` and `docker rmi code-reviewer`.
+
+## Web app: on a dedicated server (after testing)
 
 ```bash
 code-reviewer-web add-user shaun --admin

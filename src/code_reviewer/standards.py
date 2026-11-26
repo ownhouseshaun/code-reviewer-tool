@@ -352,6 +352,15 @@ def counts(standard: str) -> dict[str, int]:
     return out
 
 
+def findings_for(code: str, findings: list) -> list:
+    """The findings that relate to one clause. Both the compliance table and the coverage table use this."""
+    from .models import Severity
+    from .regulations import clauses_for
+    keys = AUTOMATED_MAP.get(code, set())
+    return [f for f in findings if code in clauses_for(f) or f.category in keys or f.rule_id in keys
+            or ("*" in keys and f.severity >= Severity.MED)]
+
+
 def coverage(review) -> list[dict]:
     """Status of every item for this review: issues found, no issues found, practice missing, evidence, people."""
     from .models import Severity
@@ -365,9 +374,7 @@ def coverage(review) -> list[dict]:
                "how": item.how, "status": item.treatment, "findings": 0, "worst": None}
         if item.treatment == AUTOMATED:
             keys = AUTOMATED_MAP.get(item.code, set())
-            hits = [f for f in findings
-                    if item.code in clauses_for(f) or f.category in keys or f.rule_id in keys
-                    or ("*" in keys and f.severity >= Severity.MED)]
+            hits = findings_for(item.code, findings)
             practice = PRACTICE_MAP.get(item.code)
             if hits:
                 row.update(status="issues", findings=len(hits), worst=max(f.severity for f in hits).name)

@@ -42,6 +42,7 @@ class SecretsScanner(Scanner):
 
     def _gitleaks(self, root: Path) -> ScannerResult:
         findings: list[Finding] = []
+        suppressed: list[str] = []
         has_git = (root / ".git").exists()
         modes = [["git", str(root)]] if has_git else []
         modes.append(["dir", str(root)])
@@ -59,6 +60,11 @@ class SecretsScanner(Scanner):
                 if key in seen:
                     continue
                 seen.add(key)
+                if not item.get("Commit"):
+                    reason = _placeholder_secret(_line(root / item.get("File", ""), item.get("StartLine")))
+                    if reason:
+                        suppressed.append(f"{rel(root, item.get('File', ''))}:{item.get('StartLine')} ({reason})")
+                        continue
                 commit = item.get("Commit", "")
                 where = f" (in git history, commit {commit[:8]})" if commit else ""
                 findings.append(Finding(
@@ -70,6 +76,8 @@ class SecretsScanner(Scanner):
                     category="secrets",
                 ))
         detail = "scanned current files and full git history" if has_git else "scanned current files (no .git folder)"
+        if suppressed:
+            detail += f"; {len(suppressed)} likely false alarm(s) set aside: {'; '.join(suppressed)}"
         return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
 
     def _detect_secrets(self, root: Path) -> ScannerResult:
@@ -99,6 +107,18 @@ class SecretsScanner(Scanner):
 
 
 PLACEHOLDERS = re.compile(r"(?i)^(bad|fake|dummy|test|example|sample|changeme|placeholder|xxx+|your[-_]?|<|\$\{|\{\{|os\.environ|process\.env)")
+
+
+SEQUENCES = ("a1b2c3", "abc123", "123456", "abcdef", "xxxxxx", "000000", "111111", "deadbeef", "changeme",
+             "example", "placeholder", "your_", "your-", "dummy", "fake", "sample", "redacted")
+
+
+def _placeholder_secret(line: str) -> str:
+    """An obviously made-up value (counting patterns, 'example', 'fake'): set aside and listed, never hidden."""
+    values = re.findall(r"""[=:]\s*["'`]?([A-Za-z0-9_\-./+]{8,})""", line)
+    low = [v.lower() for v in values]
+    hit = next((s for v in low for s in SEQUENCES if s in v), None)
+    return f"made-up value containing '{hit}'" if hit else ""
 
 
 def _false_positive(path: Path, item: dict, line: str) -> str:
