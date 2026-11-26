@@ -243,8 +243,10 @@ def test_admin_deletes_a_project_and_its_reviews(web):
     rid = app.state.store.new_run(pid, "x.zip", "shaun")
     app.state.store.update_run(rid, state="error", error="test")
     page = c.get(f"/projects/{pid}").text
-    assert "Delete this project" in page
-    csrf = _csrf(page)
+    assert f'href="/projects/{pid}/delete"' in page and f'href="/projects/{pid}/delete"' in c.get("/").text
+    confirm = c.get(f"/projects/{pid}/delete").text
+    assert "Type the project name" in confirm and "Cancel" in confirm
+    csrf = _csrf(confirm)
     assert c.post(f"/projects/{pid}/delete", data={"csrf": csrf, "confirm_name": "wrong"}).status_code == 400
     r = c.post(f"/projects/{pid}/delete", data={"csrf": csrf, "confirm_name": "Delete Me"}, follow_redirects=False)
     assert r.status_code == 303
@@ -257,7 +259,8 @@ def test_viewers_cannot_delete(web):
     _login(c, "viewer", VIEWER_PW)
     pid = _new_project(c, "Keep Me")
     page = c.get(f"/projects/{pid}").text
-    assert "Delete this project" not in page
+    assert "/delete" not in page and "/delete" not in c.get("/").text
+    assert c.get(f"/projects/{pid}/delete").status_code == 403
     assert c.post(f"/projects/{pid}/delete", data={"csrf": _csrf(page), "confirm_name": "Keep Me"}).status_code == 403
 
 
@@ -268,8 +271,10 @@ def test_a_single_review_can_be_deleted(web):
     rid = app.state.store.new_run(pid, "x.zip", "shaun")
     app.state.store.update_run(rid, state="error", error="could not run")
     page = c.get(f"/runs/{rid}").text
-    assert "Delete this review" in page
-    assert c.post(f"/runs/{rid}/delete", data={"csrf": _csrf(page)}, follow_redirects=False).status_code == 303
+    assert f'href="/runs/{rid}/delete"' in page and f'href="/runs/{rid}/delete"' in c.get(f"/projects/{pid}").text
+    confirm = c.get(f"/runs/{rid}/delete").text
+    assert "Delete this review?" in confirm
+    assert c.post(f"/runs/{rid}/delete", data={"csrf": _csrf(confirm)}, follow_redirects=False).status_code == 303
     assert c.get(f"/runs/{rid}").status_code == 404 and c.get(f"/projects/{pid}").status_code == 200
 
 
@@ -332,3 +337,15 @@ def test_web_app_reads_repository_tokens_from_the_environment(monkeypatch):
     monkeypatch.setenv("CODE_REVIEWER_GITHUB_TOKEN", "abc")
     t = GitTokens("web")
     assert t.get("github.com") == "abc" and t.get("bitbucket.org") is None and t.get("evil.example") is None
+    monkeypatch.setenv("CODE_REVIEWER_GITHUB_TOKEN", "YOUR_TOKEN")   # copied from the instructions
+    assert t.get("github.com") is None and t.status()["github.com"] == "placeholder"
+
+
+def test_gdpr_and_pci_rows_only_when_switched_on(tmp_path):
+    from code_reviewer import report
+    from code_reviewer.models import Review, Severity
+    plain = report.markdown(Review("t", "x", "now", []), Severity.HIGH, None, [])
+    assert "GDPR Art 32" not in plain and "PCI DSS" not in plain
+    on = report.markdown(Review("t", "x", "now", [], profile_effects=["EU users: GDPR ...", "Card payments: ..."]),
+                         Severity.HIGH, None, [])
+    assert "GDPR Art 32" in on and "PCI DSS" in on

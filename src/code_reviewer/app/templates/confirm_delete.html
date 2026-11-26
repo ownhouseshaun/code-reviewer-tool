@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Delete · Code Reviewer{% endblock %}
+{% block body %}
+<div class="card" style="max-width:640px">
+  {% if kind == 'project' %}
+  <h1>Delete {{ project.name }}?</h1>
+  <p>This permanently removes the project{% if count %}, its profile and all {{ count }} of its reviews and reports{% else %} and its profile (it has no reviews){% endif %}. It cannot be undone.</p>
+  <form method="post" action="/projects/{{ project.id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="cn">Type the project name to confirm</label>
+    <input id="cn" type="text" name="confirm_name" placeholder="{{ project.name }}" autocomplete="off" required autofocus>
+    <p><button class="danger" type="submit">Delete project</button> <a class="btn secondary" href="{{ back }}">Cancel</a></p>
+  </form>
+  {% else %}
+  <h1>Delete this review?</h1>
+  <p>The review of <b>{{ project.name }}</b> started {{ run.started|local }} ({{ run.source[:60] }}) and its reports will be removed.
+  The project and its other reviews stay.</p>
+  <form method="post" action="/runs/{{ run.id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><button class="danger" type="submit">Delete review</button> <a class="btn secondary" href="{{ back }}">Cancel</a></p>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

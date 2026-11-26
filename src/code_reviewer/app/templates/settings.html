@@ -24,14 +24,15 @@
     repositories to be reviewed (GitHub: fine-grained token with Contents: read; Bitbucket: repository access token with
     Repositories: read). It is passed to git in its environment, never in the link, and removed from error messages.</p>
     {% if mode == 'desktop' %}
-    <label for="gh">GitHub token {% if tokens['github.com'] %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
+    <label for="gh">GitHub token {% if tokens['github.com'] == 'set' %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
     <input id="gh" type="password" name="github_token" autocomplete="off">
-    <label for="bb">Bitbucket token {% if tokens['bitbucket.org'] %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
+    <label for="bb">Bitbucket token {% if tokens['bitbucket.org'] == 'set' %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
     <input id="bb" type="password" name="bitbucket_token" autocomplete="off">
     <p class="muted">Stored in this computer's secure key store, never in a file.</p>
     {% else %}
-    <p class="muted">GitHub: {% if tokens['github.com'] %}token set on the server{% else %}<b>no token</b>{% endif %} ·
-    Bitbucket: {% if tokens['bitbucket.org'] %}token set on the server{% else %}<b>no token</b>{% endif %}.
+    <p class="muted">{% for h, st in tokens.items() %}{{ 'GitHub' if h == 'github.com' else 'Bitbucket' }}: {% if st == 'set' %}token set{% elif st == 'placeholder' %}<b style="color:var(--warn)">example value set, not a real token</b>{% else %}no token{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
+    {% if 'placeholder' in tokens.values() %}<br><b style="color:var(--warn)">An example value (such as YOUR_TOKEN) was set instead of a real token, so it is ignored.
+    Restart the container with a real read-only token.</b>{% endif %}
     The administrator sets CODE_REVIEWER_GITHUB_TOKEN or CODE_REVIEWER_BITBUCKET_TOKEN in the server's environment;
     tokens are never typed into or stored by the web app.</p>
     {% endif %}

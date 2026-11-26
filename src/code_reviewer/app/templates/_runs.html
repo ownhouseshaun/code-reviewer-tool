@@ -1,8 +1,9 @@
-<table><tr><th>Started</th><th>Project</th><th>Code from</th><th>Result</th></tr>
+<table><tr><th>Started</th><th>Project</th><th>Code from</th><th>Result</th>{% if can_delete %}<th></th>{% endif %}</tr>
 {% for r in runs %}<tr>
   <td><a href="/runs/{{ r.id }}">{{ r.started|local }}</a></td><td>{{ names.get(r.project, r.project) }}</td>
   <td class="muted">{{ r.source[:60] }}</td>
   <td>{% if r.state == 'done' %}<span class="pill {{ 'pass' if r.outcome.passed else 'fail' }}">{{ 'PASS' if r.outcome.passed else 'FAIL' }}</span>
       {% elif r.state == 'error' %}<span class="pill warn">could not run</span>{% else %}<span class="pill warn">{{ r.state }}</span>{% endif %}</td>
+  {% if can_delete %}<td>{% if r.state not in ['queued', 'running'] %}<a class="del" href="/runs/{{ r.id }}/delete">Delete</a>{% endif %}</td>{% endif %}
 </tr>{% endfor %}
 </table>

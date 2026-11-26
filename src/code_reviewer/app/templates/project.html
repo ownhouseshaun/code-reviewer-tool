@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ project.name }} · Code Reviewer{% endblock %}
 {% block body %}
-<h1>{{ project.name }}</h1>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  <h1>{{ project.name }}</h1>
+  {% if can_delete %}<a class="btn danger" href="/projects/{{ project.id }}/delete">Delete project</a>{% endif %}
+</div>
 <p class="muted">Created {{ project.created|local }}{% if project.created_by and mode == 'web' %} by {{ project.created_by }}{% endif %}</p>
 {% if new %}<p class="notice warn">New project. Fill in the profile below first: it tells the review what is special about this project.</p>{% endif %}
 {% if saved %}<p class="notice pass">Profile saved.</p>{% endif %}
@@ -22,7 +25,7 @@
       <div><label for="g">Repository link (https)</label><input id="g" type="url" name="repo_url" placeholder="https://bitbucket.org/team/repo">
         <input type="text" name="repo_ref" placeholder="branch (optional)" style="margin-top:6px">
         <p class="muted">Allowed: {{ git_hosts|join(', ') }}. Private repositories:
-          {% for h, ok in tokens.items() %}{{ h }} {{ 'token set' if ok else 'no token' }}{% if not loop.last %}, {% endif %}{% endfor %}
+          {% for h, st in tokens.items() %}{{ h }} {% if st == 'set' %}token set{% elif st == 'placeholder' %}<b style="color:var(--warn)">example value set, not a real token</b>{% else %}no token{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
           (see Settings), or use the zip.</p></div>
     </div>
     <label class="inline"><input type="checkbox" name="use_ai" value="1" {% if a.ai_review == 'y' %}checked{% else %}disabled{% endif %}>
@@ -124,18 +127,5 @@
 </details>
 </div>
 
-{% if can_delete %}
-<div class="card">
-<details class="section"><summary>Delete this project</summary>
-  <form method="post" action="/projects/{{ project.id }}/delete">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <p>This permanently removes <b>{{ project.name }}</b>, its profile and all {{ runs|length }} of its reviews and reports.
-    It cannot be undone.</p>
-    <label for="cn">Type the project name to confirm</label>
-    <input id="cn" type="text" name="confirm_name" placeholder="{{ project.name }}" autocomplete="off" required>
-    <p><button class="danger" type="submit">Delete project</button></p>
-  </form>
-</details>
-</div>
-{% endif %}
+
 {% endblock %}

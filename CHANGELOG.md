@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 (2026-11-26)
+- Deleting is a plain option everywhere: a Delete link beside each project and each review, and a button on the
+  project and review pages. Each opens a short confirmation page with Cancel (a project also asks for its name).
+- A placeholder such as YOUR_TOKEN set instead of a real repository token is ignored, and the pages say so.
+- GDPR and PCI DSS rows appear in the compliance table only when the profile switches them on.
+
 ## 0.8.0 (2026-11-26)
 - The project profile now changes the review, and each report says how ("How this project's profile shaped the
   review"). Internet-facing projects: reachable weaknesses raised to HIGH, security headers and rate limiting
