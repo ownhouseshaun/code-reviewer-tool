@@ -53,9 +53,9 @@ ai:
 # Use the names shown under "Where data goes" in the report.
 approved_services: {services}
 
-sensitive_routes: []            # extra routes that must require login, e.g. [/billing, /export]
+sensitive_routes: {routes}            # extra routes that must require login, e.g. [/billing, /export]
 
-notes: ""                       # anything a reviewer should know about this project
+notes: {notes}                       # anything a reviewer should know about this project
 """
 
 QUESTIONS = [
@@ -182,9 +182,9 @@ def render(answers: dict[str, str]) -> str:
     a = dict(answers)
     for k in ("personal", "special", "children", "financial", "cards", "uses_ai", "ai_review"):
         a[k] = _yn(a.get(k, "n"))
-    for k in ("users", "regions", "providers", "models", "services"):
+    for k in ("users", "regions", "providers", "models", "services", "routes"):
         a[k] = _ylist(a.get(k, ""))
-    for k in ("name", "owner", "description"):
+    for k in ("name", "owner", "description", "notes"):
         a[k] = yaml.safe_dump(a.get(k, ""), default_style='"').strip()
     a["stage"] = a.get("stage", "existing").strip().lower()
     a["exposure"] = a.get("exposure", "internal").strip().lower()
@@ -211,3 +211,18 @@ def interactive_init(root: Path, ask=input, say=print) -> Path:
 
 def can_ask() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def to_answers(p: "Profile", description: str = "") -> dict[str, str]:
+    """The reverse of render(): a loaded profile as form answers, so the apps can show it as a form."""
+    yn = lambda v: "y" if v else "n"  # noqa: E731
+    return {
+        "name": p.name, "owner": p.owner, "description": description, "stage": p.stage, "exposure": p.exposure,
+        "users": ", ".join(p.users), "personal": yn(p.data.get("personal_information")),
+        "special": yn(p.data.get("special_personal_information")), "children": yn(p.data.get("children")),
+        "financial": yn(p.data.get("financial")), "cards": yn(p.data.get("card_payments")),
+        "regions": ", ".join(p.regions), "uses_ai": yn(p.ai.get("uses_ai", True)),
+        "providers": ", ".join(p.ai.get("approved_providers") or []),
+        "models": ", ".join(p.ai.get("approved_models") or []), "ai_review": yn(p.ai.get("ai_review")),
+        "services": ", ".join(p.approved_services or []), "routes": ", ".join(p.sensitive_routes), "notes": p.notes,
+    }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from ..models import ScannerResult, Status
@@ -41,18 +42,46 @@ def rel(root: Path, path: str | Path) -> str:
         return str(path)
 
 
-def find_tool(name: str) -> str | None:
-    """Look next to the running Python first (venv installs), then on PATH."""
-    import sys
-    local = Path(sys.executable).parent / name
+# Scanners that are Python packages. In the packaged apps there is no separate Python, so the app's own
+# console executable runs them: `code-reviewer --tool semgrep ...` (see tooldispatch.py).
+PYTHON_TOOLS = {"semgrep", "bandit", "pip-audit", "detect-secrets"}
+
+
+def _frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def tool_cmd(name: str) -> list[str] | None:
+    """How to run a scanner here, or None if it is not available."""
+    exe = ".exe" if os.name == "nt" else ""
+    if _frozen():
+        app_dir = Path(sys.executable).parent
+        if name in PYTHON_TOOLS:
+            console = app_dir / f"code-reviewer{exe}"
+            return [str(console), "--tool", name] if console.exists() else None
+        bundled = app_dir / "tools" / f"{name}{exe}"   # gitleaks and trivy ship inside the installers
+        if bundled.exists():
+            return [str(bundled)]
+        found = shutil.which(name)
+        return [found] if found else None
+    local = Path(sys.executable).parent / f"{name}{exe}"   # installed next to this Python (virtualenv)
     if local.exists():
-        return str(local)
-    return shutil.which(name)
+        return [str(local)]
+    found = shutil.which(name)
+    return [found] if found else None
+
+
+def find_tool(name: str) -> str | None:
+    cmd = tool_cmd(name)
+    return cmd[0] if cmd else None
 
 
 def run(cmd: list[str], cwd: Path, timeout: int = 900) -> subprocess.CompletedProcess:
-    env = {**os.environ, "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"}
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
+    env = {**os.environ, "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0",
+           "PYTHONUTF8": "1"}
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}  # no console flashes
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env,
+                          encoding="utf-8", errors="replace", **extra)
 
 
 class Scanner:
@@ -69,7 +98,7 @@ class Scanner:
     def execute(self, root: Path) -> ScannerResult:
         if not self.applies(root):
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, "not applicable to this project")
-        if self.tool and not find_tool(self.tool):
+        if self.tool and not tool_cmd(self.tool):
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, f"`{self.tool}` is not installed")
         try:
             return self.scan(root)

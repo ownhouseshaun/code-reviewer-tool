@@ -1,0 +1,78 @@
+# Builds the installed app for Windows, macOS and Linux, tests each package, and makes the installers.
+# The installers appear as downloadable artifacts on the workflow run.
+name: build-apps
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-14          # Apple Silicon; Semgrep has no Intel-Mac build
+            name: macOS
+          - os: ubuntu-22.04
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[desktop]" pyinstaller
+      - name: Build the app
+        run: pyinstaller packaging/code_reviewer.spec --noconfirm
+      - name: Add gitleaks and Trivy (latest official releases)
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" = "macOS" ]; then
+            python packaging/fetch_tools.py "dist/Code Reviewer.app/Contents/MacOS"
+          else
+            python packaging/fetch_tools.py dist/CodeReviewer
+          fi
+      - name: Re-sign the macOS app (adding the tools changed the bundle)
+        if: matrix.name == 'macOS'
+        run: codesign --force --deep --sign - "dist/Code Reviewer.app"
+      - name: Smoke test the packaged app
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" = "macOS" ]; then
+            python packaging/smoke_test.py "dist/Code Reviewer.app/Contents/MacOS"
+          else
+            python packaging/smoke_test.py dist/CodeReviewer
+          fi
+      - name: Windows installer
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $env:APP_VERSION = (python -c "import code_reviewer; print(code_reviewer.__version__)")
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows\installer.iss
+          New-Item -ItemType Directory -Force installers | Out-Null
+          Move-Item packaging\windows\Output\*.exe installers\
+      - name: macOS disk image
+        if: matrix.name == 'macOS'
+        run: |
+          V=$(python -c "import code_reviewer; print(code_reviewer.__version__)")
+          mkdir -p installers
+          hdiutil create -volname "Code Reviewer" -srcfolder "dist/Code Reviewer.app" -ov -format UDZO "installers/CodeReviewer-$V-macOS.dmg"
+      - name: Linux package
+        if: matrix.name == 'Linux'
+        run: |
+          V=$(python -c "import code_reviewer; print(code_reviewer.__version__)")
+          mkdir -p installers stage
+          cp -R dist/CodeReviewer stage/ && cp packaging/linux/install.sh stage/
+          tar -C stage -czf "installers/CodeReviewer-$V-Linux.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodeReviewer-${{ matrix.name }}
+          path: installers/

@@ -1,0 +1,112 @@
+"""Getting a project's code into the app safely: a zip upload, a folder (installed app only) or a repository URL.
+
+Uploaded code is untrusted. These rules apply to every source:
+- It is only read, never run. No install scripts, no builds, no tests.
+- Zips are checked before extraction: no absolute paths, no "..", no links, a file-count and size cap, and a
+  compression-ratio cap against zip bombs.
+- Repository URLs must be https and on an allowed host, so the web app cannot be used to reach internal systems.
+- The extracted copy lives in a temporary folder that is deleted when the review ends.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import zipfile
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlparse
+
+MAX_FILES = int(os.environ.get("CODE_REVIEWER_MAX_FILES", "60000"))
+MAX_TOTAL_BYTES = int(os.environ.get("CODE_REVIEWER_MAX_BYTES", str(1024 * 1024 * 1024)))  # 1 GiB unpacked
+MAX_RATIO = 200  # unpacked size / packed size for any single entry
+ALLOWED_GIT_HOSTS = {h.strip().lower() for h in
+                     os.environ.get("CODE_REVIEWER_GIT_HOSTS", "github.com,bitbucket.org").split(",") if h.strip()}
+
+
+class IntakeError(ValueError):
+    """The code could not be accepted; the message is safe to show to the user."""
+
+
+def extract_zip(zip_path: Path, dest: Path) -> Path:
+    """Extract a zip safely and return the project root (the single top folder if there is one)."""
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile:
+        raise IntakeError("That file is not a valid zip archive.")
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_FILES:
+            raise IntakeError(f"The zip has {len(infos):,} entries; the limit is {MAX_FILES:,}.")
+        total = 0
+        for info in infos:
+            name = info.filename
+            parts = PurePosixPath(name.replace("\\", "/")).parts
+            if name.startswith(("/", "\\")) or (parts and ":" in parts[0]) or ".." in parts:
+                raise IntakeError(f"The zip contains an unsafe path ({name!r}) and was rejected.")
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise IntakeError(f"The zip contains a link ({name!r}); links are not accepted.")
+            total += info.file_size
+            if total > MAX_TOTAL_BYTES:
+                raise IntakeError("The zip is too large once unpacked.")
+            if info.compress_size and info.file_size / info.compress_size > MAX_RATIO and info.file_size > 10_000_000:
+                raise IntakeError(f"{name!r} compresses suspiciously well (possible zip bomb) and was rejected.")
+        dest.mkdir(parents=True, exist_ok=True)
+        root = dest.resolve()
+        for info in infos:
+            target = (dest / info.filename).resolve()
+            if root not in target.parents and target != root:
+                raise IntakeError(f"The zip contains an unsafe path ({info.filename!r}).")
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as src, open(target, "wb") as out:
+                remaining = info.file_size + 1
+                while chunk := src.read(1024 * 1024):
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise IntakeError(f"{info.filename!r} is larger than its header says; rejected.")
+                    out.write(chunk)
+            os.chmod(target, 0o600)  # never executable
+    entries = [p for p in dest.iterdir() if p.name != "__MACOSX"]
+    return entries[0] if len(entries) == 1 and entries[0].is_dir() else dest
+
+
+def check_git_url(url: str) -> str:
+    u = urlparse(url.strip())
+    if u.scheme != "https":
+        raise IntakeError("Only https repository links are accepted.")
+    if (u.hostname or "").lower() not in ALLOWED_GIT_HOSTS:
+        raise IntakeError(f"Repository host not allowed. Allowed: {', '.join(sorted(ALLOWED_GIT_HOSTS))}.")
+    if u.username or u.password:
+        raise IntakeError("Don't put credentials in the link. For private repositories, upload a zip instead.")
+    return url.strip()
+
+
+def clone_repo(url: str, ref: str | None, dest: Path) -> Path:
+    url = check_git_url(url)
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "echo"}
+    cmd = ["git", "-c", "protocol.file.allow=never", "-c", "core.hooksPath=/dev/null", "clone", "--quiet",
+           "--no-recurse-submodules", url, str(dest)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600, env=env)
+        if ref:
+            subprocess.run(["git", "-C", str(dest), "checkout", "--quiet", ref], check=True,
+                           capture_output=True, text=True, timeout=120, env=env)
+    except FileNotFoundError:
+        raise IntakeError("git is not installed on this machine. Download the repository as a zip instead.")
+    except subprocess.CalledProcessError as exc:
+        raise IntakeError("The repository could not be fetched. If it is private, download it as a zip instead. "
+                          f"({(exc.stderr or '').strip().splitlines()[-1][:160] if exc.stderr else 'git failed'})")
+    except subprocess.TimeoutExpired:
+        raise IntakeError("Fetching the repository took too long.")
+    return dest
+
+
+def check_folder(path: str) -> Path:
+    p = Path(path).expanduser().resolve()
+    if not p.is_dir():
+        raise IntakeError("That folder does not exist.")
+    return p

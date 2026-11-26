@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
-from .base import EXCLUDED_DIRS, Scanner, find_tool, iter_files, rel, run
+from .base import EXCLUDED_DIRS, Scanner, find_tool, iter_files, rel, run, tool_cmd
 
 BINARY_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".zip", ".gz", ".woff", ".woff2", ".ttf",
                    ".mp3", ".mp4", ".webp", ".lockb", ".pyc", ".so", ".exe", ".bin", ".docx", ".xlsx"}
@@ -53,7 +53,7 @@ class SemgrepScanner(Scanner):
         for i in range(0, len(targets), 400):
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
                 out = Path(tmp.name)
-            cmd = [find_tool("semgrep"), "scan", "--json", "--metrics", "off", "--disable-version-check",
+            cmd = [*tool_cmd("semgrep"), "scan", "--json", "--metrics", "off", "--disable-version-check",
                    "--quiet", "--no-git-ignore", "--timeout", "60", "--output", str(out)]
             for c in self.configs:
                 cmd += ["--config", c]
@@ -128,7 +128,7 @@ class BanditScanner(Scanner):
 
     def scan(self, root: Path) -> ScannerResult:
         excludes = ",".join(f"./{d}" for d in EXCLUDED_DIRS) + ",./tests,./test"
-        proc = run([find_tool("bandit"), "-r", ".", "-f", "json", "-q", "-x", excludes], root)
+        proc = run([*tool_cmd("bandit"), "-r", ".", "-f", "json", "-q", "-x", excludes], root)
         if not proc.stdout.strip():
             raise RuntimeError(proc.stderr.strip()[-300:])
         data = json.loads(proc.stdout)

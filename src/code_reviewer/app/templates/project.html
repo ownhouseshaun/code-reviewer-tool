@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} · Code Reviewer{% endblock %}
+{% block body %}
+<h1>{{ project.name }}</h1>
+<p class="muted">Created {{ project.created }}{% if project.created_by and mode == 'web' %} by {{ project.created_by }}{% endif %}</p>
+{% if new %}<p class="notice warn">New project. Fill in the profile below first: it tells the review what is special about this project.</p>{% endif %}
+{% if saved %}<p class="notice pass">Profile saved.</p>{% endif %}
+
+<div class="card">
+  <h2>Review the code</h2>
+  <form method="post" action="/projects/{{ project.id }}/review" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="tabs">
+      <label><input type="radio" name="source" value="zip" checked> Zip file</label>
+      {% if mode == 'desktop' %}<label><input type="radio" name="source" value="folder"> Folder on this PC</label>{% endif %}
+      <label><input type="radio" name="source" value="git"> Repository link</label>
+    </div>
+    <div class="grid">
+      <div><label for="z">Zip file</label><input id="z" type="file" name="upload" accept=".zip">
+        <p class="muted">In Bitbucket or GitHub: Download repository / Download ZIP.</p></div>
+      {% if mode == 'desktop' %}<div><label for="f">Folder</label><input id="f" type="text" name="folder" placeholder="C:\Projects\atlas"></div>{% endif %}
+      <div><label for="g">Repository link (public, https)</label><input id="g" type="url" name="repo_url" placeholder="https://bitbucket.org/team/repo">
+        <input type="text" name="repo_ref" placeholder="branch (optional)" style="margin-top:6px">
+        <p class="muted">Allowed: {{ git_hosts|join(', ') }}. Private repositories: use the zip.</p></div>
+    </div>
+    <label class="inline"><input type="checkbox" name="use_ai" value="1" {% if a.ai_review == 'y' %}checked{% else %}disabled{% endif %}>
+      Include the AI review {% if a.ai_review != 'y' %}<span class="muted">(switched off in this project's profile)</span>{% endif %}</label>
+    <p><button type="submit">Start review</button> <span class="muted">The code is only read, never run, and is deleted when the review ends.</span></p>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Reviews of this project</h2>
+  {% if runs %}{% include "_runs.html" %}{% else %}<p class="muted">No reviews yet.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Project profile</h2>
+  {% if problems %}<div class="notice warn">{% for p in problems %}<div>{{ p }}</div>{% endfor %}</div>{% endif %}
+  <form method="post" action="/projects/{{ project.id }}/profile-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid">
+      <div><label for="o">Owner (signs off exceptions)</label><input id="o" type="text" name="owner" value="{{ a.owner }}"></div>
+      <div><label for="d">What it does</label><input id="d" type="text" name="description" value="{{ a.description }}"></div>
+      <div><label for="s">Stage</label><select id="s" name="stage">
+        <option value="existing" {% if a.stage == 'existing' %}selected{% endif %}>Existing project (already built)</option>
+        <option value="new" {% if a.stage == 'new' %}selected{% endif %}>New project (strict from day one)</option></select></div>
+      <div><label for="e">Who can reach it</label><select id="e" name="exposure">
+        <option value="internal" {% if a.exposure == 'internal' %}selected{% endif %}>Internal (office network / VPN)</option>
+        <option value="public" {% if a.exposure == 'public' %}selected{% endif %}>Public (the internet)</option></select></div>
+    </div>
+    <label>Who uses it</label>
+    {% for u in ['staff', 'customers', 'public', 'children'] %}<label class="inline"><input type="checkbox" name="users_{{ u }}" {% if u in a.users %}checked{% endif %}> {{ u }}</label>{% endfor %}
+    <label>Personal information it handles (POPIA)</label>
+    <label class="inline"><input type="checkbox" name="personal" {% if a.personal == 'y' %}checked{% endif %}> personal information</label>
+    <label class="inline"><input type="checkbox" name="special" {% if a.special == 'y' %}checked{% endif %}> special (health, biometrics, religion, criminal record)</label>
+    <label class="inline"><input type="checkbox" name="children" {% if a.children == 'y' %}checked{% endif %}> children</label>
+    <label class="inline"><input type="checkbox" name="financial" {% if a.financial == 'y' %}checked{% endif %}> financial</label>
+    <label class="inline"><input type="checkbox" name="cards" {% if a.cards == 'y' %}checked{% endif %}> card payments (PCI DSS)</label>
+    <div class="grid">
+      <div><label for="r">Where its users are</label><input id="r" type="text" name="regions" value="{{ a.regions }}"><p class="muted">e.g. ZA, EU (EU adds GDPR)</p></div>
+      <div><label for="sv">Approved outside services</label><input id="sv" type="text" name="services" value="{{ a.services }}"><p class="muted">Anything else found in the code is flagged.</p></div>
+      <div><label for="rt">Extra sensitive routes</label><input id="rt" type="text" name="routes" value="{{ a.routes }}"><p class="muted">e.g. /billing, /export: must require login</p></div>
+    </div>
+    <label>AI</label>
+    <label class="inline"><input type="checkbox" name="uses_ai" {% if a.uses_ai == 'y' %}checked{% endif %}> the project uses AI</label>
+    <label class="inline"><input type="checkbox" name="ai_review" {% if a.ai_review == 'y' %}checked{% endif %}> allow the AI review (sends redacted code to Claude)</label>
+    <div class="grid">
+      <div><label for="ap">Approved AI providers</label><input id="ap" type="text" name="providers" value="{{ a.providers }}"></div>
+      <div><label for="am">Approved AI models</label><input id="am" type="text" name="models" value="{{ a.models }}"></div>
+    </div>
+    <label for="nt">Notes for reviewers</label><input id="nt" type="text" name="notes" value="{{ a.notes }}">
+    <p><button type="submit">Save profile</button></p>
+  </form>
+  <details><summary>Advanced: edit the profile file directly</summary>
+    <form method="post" action="/projects/{{ project.id }}/profile">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="profile_text" spellcheck="false">{{ profile_text }}</textarea>
+      <p><button class="secondary" type="submit">Save file</button></p>
+    </form>
+  </details>
+</div>
+{% endblock %}

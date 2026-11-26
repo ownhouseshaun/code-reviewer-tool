@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
-from .base import Scanner, find_tool, iter_files, rel, run
+from .base import Scanner, find_tool, iter_files, rel, run, tool_cmd
 
 DEP_FIX = "Upgrade to a fixed version, or record why the vulnerable code path is not reachable."
 
@@ -58,7 +58,7 @@ class PipAuditScanner(Scanner):
                 continue
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tmp:
                 tmp.write("\n".join(pinned) + "\n")
-            proc = run([find_tool("pip-audit"), "-r", tmp.name, "--no-deps", "--disable-pip",
+            proc = run([*tool_cmd("pip-audit"), "-r", tmp.name, "--no-deps", "--disable-pip",
                         "-f", "json", "--progress-spinner", "off"], root)
             Path(tmp.name).unlink()
             if not proc.stdout.strip().startswith("{"):
@@ -97,7 +97,7 @@ class NpmAuditScanner(Scanner):
     def scan(self, root: Path) -> ScannerResult:
         findings = []
         for lock in (p for p in iter_files(root) if p.name == "package-lock.json"):
-            proc = run([find_tool("npm"), "audit", "--json", "--package-lock-only"], lock.parent)
+            proc = run([*tool_cmd("npm"), "audit", "--json", "--package-lock-only"], lock.parent)
             data = json.loads(proc.stdout or "{}")
             for name, v in data.get("vulnerabilities", {}).items():
                 findings.append(Finding(
@@ -115,7 +115,7 @@ class TrivyScanner(Scanner):
     tool = "trivy"
 
     def scan(self, root: Path) -> ScannerResult:
-        proc = run([find_tool("trivy"), "fs", "--quiet", "--format", "json",
+        proc = run([*tool_cmd("trivy"), "fs", "--quiet", "--format", "json",
                     "--scanners", "vuln,misconfig,license", "--skip-dirs", "node_modules,.venv", "."], root)
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[-300:])

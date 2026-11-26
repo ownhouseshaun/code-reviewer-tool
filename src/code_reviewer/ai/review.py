@@ -181,15 +181,22 @@ class AIReviewer:
     name = "ai-review"
     covers = "Claude checks each finding in context, explains it, and looks for issues the scanners missed"
 
-    def __init__(self, client=None, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
-                 max_files: int = MAX_FILES):
-        self.client, self.model, self.effort, self.max_files = client, model, effort, max_files
+    def __init__(self, client=None, model: str | None = None, effort: str = DEFAULT_EFFORT,
+                 max_files: int = MAX_FILES, base_url: str | None = None, api_key: str | None = None):
+        self.client, self.model, self.effort, self.max_files = client, model or DEFAULT_MODEL, effort, max_files
+        # e.g. the ATLAS gateway; the apps pass these from their settings, the command reads the environment
+        self.base_url = base_url or os.environ.get("CODE_REVIEWER_AI_BASE_URL") or None
+        self.api_key = api_key
 
     def _client(self):
         if self.client is None:
             import anthropic
-            base_url = os.environ.get("CODE_REVIEWER_AI_BASE_URL")  # e.g. the ATLAS gateway
-            self.client = anthropic.Anthropic(base_url=base_url) if base_url else anthropic.Anthropic()
+            kwargs = {}
+            if self.base_url:
+                kwargs["base_url"] = self.base_url
+            if self.api_key:
+                kwargs["api_key"] = self.api_key
+            self.client = anthropic.Anthropic(**kwargs)
         return self.client
 
     def _ask(self, req: FileRequest) -> dict | None:
@@ -201,7 +208,7 @@ class AIReviewer:
             messages=[{"role": "user", "content": req.user_message()}],
         )
         client = self._client()
-        if os.environ.get("CODE_REVIEWER_AI_BASE_URL"):
+        if self.base_url:
             resp = client.messages.create(**params)  # a gateway may not accept beta parameters
         else:
             # Direct to Anthropic: if the model declines on safety grounds, the API retries on a fallback model.

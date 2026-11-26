@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Review · {{ project.name }}{% endblock %}
+{% block head %}{% if run.state in ['queued', 'running'] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="/projects/{{ project.id }}">&larr; {{ project.name }}</a></p>
+<h1>Review of {{ project.name }}</h1>
+<p class="muted">Started {{ run.started }} · code from {{ run.source }}</p>
+
+{% if run.state in ['queued', 'running'] %}
+  <div class="banner warn">Reviewing… this page updates by itself.</div>
+{% elif run.state == 'error' %}
+  <div class="banner warn">The review could not run: {{ run.error }}</div>
+{% else %}
+  {% set o = run.outcome %}
+  <div class="banner {{ 'pass' if o.passed else 'fail' }}">{{ 'PASSED' if o.passed else 'FAILED' }}</div>
+  <div class="card">
+    <div class="counts">
+      {% for k in ['BLOCKER', 'HIGH', 'MED', 'LOW'] %}<div><b>{{ o.counts[k] }}</b>{{ k }}</div>{% endfor %}
+    </div>
+    {% if o.reasons %}<ul>{% for r in o.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    <p class="muted">Stage: {{ o.stage }} · AI review: {{ o.ai }}</p>
+  </div>
+  <div class="card">
+    <h2>Reports</h2>
+    <p><a class="btn" href="/runs/{{ run.id }}/summary" target="_blank" rel="noopener">Open the summary</a>
+       <a class="btn" href="/runs/{{ run.id }}/technical" target="_blank" rel="noopener">Open the technical report</a></p>
+    <p class="muted">Summary: plain English for managers and owners. Technical report: the code and fixes for developers.</p>
+    <p>Download:
+      {% for k, label in [('summary', 'summary (HTML)'), ('summary.md', 'summary (text)'), ('technical', 'technical (HTML)'), ('technical.md', 'technical (text)'), ('json', 'JSON'), ('sarif', 'SARIF'), ('known-issues', 'known-issues draft')] %}
+        {% if files[k] %}<a href="/runs/{{ run.id }}/{{ k }}?download=1">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endif %}
+      {% endfor %}</p>
+  </div>
+{% endif %}
+<details {% if run.state != 'done' %}open{% endif %}><summary>Progress log</summary>
+<pre class="log">{% for line in run.log %}{{ line }}
+{% endfor %}</pre></details>
+{% endblock %}

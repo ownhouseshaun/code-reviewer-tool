@@ -4,7 +4,7 @@ One command that reviews any TForge project for security holes, leaked secrets, 
 data protection and AI-governance gaps, and gives a **PASS** or **FAIL**. The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
-Status: **0.5.0**: one command, two outputs, project profiles, new/existing project stages, AI review layer. Plan: *Code Review Reviewer: Research and Plan*.
+Status: **0.7.0**: the command, an installed app (Windows, macOS, Linux) and a web app, all on one engine. See [docs/apps.md](docs/apps.md). Plan: *Code Review Reviewer: Research and Plan*.
 
 To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 (2026-11-26)
+- Three ways to run one engine: the command, an installed app (Windows, macOS, Linux) and a web app.
+  `engine.run_review()` is shared, so all three give the same result (checked: identical findings from the
+  packaged app and the command).
+- App: projects, a profile form (no YAML needed), zip / folder / repository-link intake, progress, both reports,
+  review history, AI settings. Installed app: 127.0.0.1 only, launch token, Host check, key in the OS key store.
+  Web app: argon2 passwords, signed HttpOnly SameSite cookies, CSRF tokens, login limits, one login error
+  message, audit log, security headers, upload limits. Uploaded code is only read, never run, and deleted after.
+- Zip intake rejects path traversal, absolute paths, links and zip bombs; repository links must be https on an
+  allowed host (no internal addresses, no credentials in links).
+- Packaging: PyInstaller recipe; GitHub workflow builds and smoke-tests Windows (.exe installer), macOS (.dmg,
+  Apple Silicon) and Linux (.tar.gz) packages with the latest gitleaks and Trivy bundled.
+- Packaging bugs found by running the package: Python 3.14 helper processes, Semgrep's pysemgrep re-exec, and a
+  mypyc module (tomli) missing from the bundle. All fixed.
+
 ## 0.6.0 (2026-11-26)
 - ISO/IEC 42001:2023, ISO/IEC 27001:2022 and ISO 9001:2015 applied in full: all 221 clauses and Annex A
   controls listed with their treatment (automated, evidence, people); every report shows coverage per

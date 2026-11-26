@@ -15,15 +15,19 @@ WORKDIR /opt/code-reviewer
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY policies ./policies
-RUN pip install --no-cache-dir '.[ai]'
+RUN pip install --no-cache-dir '.[app]'
 
-RUN useradd --create-home reviewer
+RUN useradd --create-home reviewer && mkdir -p /data && chown reviewer /data
 USER reviewer
 # Fetch Trivy's vulnerability database at build time so reviews work offline.
 RUN trivy fs --download-db-only --quiet || true
 
 ENV CODE_REVIEWER_POLICIES=/opt/code-reviewer/policies
 WORKDIR /work
-# Run in the mounted project folder: docker run --rm -v "$PWD:/work" code-reviewer
+# Command:  docker run --rm -v "$PWD:/work" code-reviewer
+# Web app:  docker run -d -p 8600:8600 -v cr-data:/data --entrypoint code-reviewer-web code-reviewer \
+#               serve --host 0.0.0.0 --data /data          (create users first with: ... add-user NAME --admin)
+ENV CODE_REVIEWER_DATA=/data
+EXPOSE 8600
 ENTRYPOINT ["code-reviewer"]
 CMD ["."]

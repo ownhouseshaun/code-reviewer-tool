@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
-from .base import EXCLUDED_DIRS, Scanner, find_tool, rel, run
+from .base import EXCLUDED_DIRS, Scanner, find_tool, rel, run, tool_cmd
 
 WHY = (
     "Anyone who can read the repository, or any old copy of it, can use this credential. "
@@ -49,7 +49,7 @@ class SecretsScanner(Scanner):
         for mode in modes:
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
                 out = tmp.name
-            cmd = [find_tool("gitleaks"), *mode, "--report-format", "json", "--report-path", out,
+            cmd = [*tool_cmd("gitleaks"), *mode, "--report-format", "json", "--report-path", out,
                    "--redact", "--no-banner", "--exit-code", "0"]
             proc = run(cmd, root)
             if proc.returncode not in (0, 1):
@@ -74,7 +74,7 @@ class SecretsScanner(Scanner):
 
     def _detect_secrets(self, root: Path) -> ScannerResult:
         exclude = "|".join(sorted(EXCLUDED_DIRS))
-        proc = run([find_tool("detect-secrets"), "scan", "--all-files", "--exclude-files",
+        proc = run([*tool_cmd("detect-secrets"), "scan", "--all-files", "--exclude-files",
                     rf"(^|/)({exclude})/", "."], root)
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[:300])
