@@ -1,6 +1,6 @@
 [project]
 name = "code-reviewer"
-version = "0.8.2"
+version = "0.8.3"
 description = "TForge code reviewer: security, data-protection and AI-governance checks for any project"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -33,3 +33,17 @@ packages = ["src/code_reviewer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# Semgrep 1.187 pins versions of these libraries that have published vulnerabilities (mcp 1.29.0, opentelemetry
+# 1.37, wcmatch 8.x). The fixed versions below are forced instead; the test suite, the self-review and a
+# before/after comparison on a real project confirm Semgrep works with them. Remove once Semgrep updates its pins.
+override-dependencies = [
+    "mcp>=1.30.0,<2",   # 1.30 fixes the advisories; Semgrep cannot start with mcp 2.x
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-instrumentation-requests>=0.66b0",
+    "opentelemetry-instrumentation-threading>=0.66b0",
+    "wcmatch>=11.2",
+]

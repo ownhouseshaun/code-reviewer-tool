@@ -351,3 +351,17 @@ def test_gdpr_and_pci_rows_only_when_switched_on(tmp_path):
     on = report.markdown(Review("t", "x", "now", [], profile_effects=["EU users: GDPR ...", "Card payments: ..."]),
                          Severity.HIGH, None, [])
     assert "GDPR Art 32" in on and "PCI DSS" in on
+
+
+def test_windows_zips_keep_their_folders(tmp_path):
+    """Windows' Compress-Archive stores "tests\\fixtures\\app.py". Those must unpack as folders, or skip lists and
+    test-code rules stop matching (this made a clean project look full of critical issues)."""
+    p = tmp_path / "win.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("project\\tests\\fixtures\\app.py", "print(1)\n")
+        z.writestr("project\\.code-reviewer-exclude", "tests/fixtures/\n")
+    root = intake.extract_zip(p, tmp_path / "out")
+    assert (root / "tests" / "fixtures" / "app.py").is_file()
+    assert not any("\\" in q.name for q in (tmp_path / "out").rglob("*"))
+    with pytest.raises(intake.IntakeError):        # traversal written with backslashes is still refused
+        intake.extract_zip(_evil_zip(tmp_path, "..\\escape.txt"), tmp_path / "out2")

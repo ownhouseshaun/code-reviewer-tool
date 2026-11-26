@@ -16,10 +16,17 @@ RUN set -eu; apt-get update && apt-get install -y --no-install-recommends git cu
     apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/code-reviewer
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY policies ./policies
-RUN pip install --no-cache-dir '.[app]'
+# Install exactly the versions in uv.lock (the versions the review checks), with their file hashes, then the app.
+# --no-deps: the lock is already the complete, resolved list. pip must not re-resolve it, because uv.lock
+# deliberately overrides versions Semgrep pins (see [tool.uv] in pyproject.toml).
+RUN pip install --no-cache-dir uv \
+    && uv export --frozen --no-dev --extra app --no-emit-project -o /tmp/requirements.txt \
+    && pip install --no-cache-dir --no-deps --require-hashes -r /tmp/requirements.txt \
+    && pip install --no-cache-dir --no-deps . \
+    && pip uninstall -y uv && rm /tmp/requirements.txt
 
 # Works as the built-in "reviewer" user or as any host user (docker run --user "$(id -u):$(id -g)"),
 # so reports written to a mounted folder belong to whoever ran the review.
