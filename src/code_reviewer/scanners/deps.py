@@ -10,6 +10,9 @@ from pathlib import Path
 from ..models import Finding, ScannerResult, Severity, Status
 from .base import Scanner, find_tool, iter_files, rel, run, tool_cmd
 
+# Trivy Dockerfile checks that are good practice but not security risks.
+TRIVY_HYGIENE_ONLY = {"DS-0029", "DS-0026", "DS-0017", "DS-0013", "DS-0005", "DS-0001"}
+
 DEP_FIX = "Upgrade to a fixed version, or record why the vulnerable code path is not reachable."
 
 
@@ -133,8 +136,11 @@ class TrivyScanner(Scanner):
             for m in res.get("Misconfigurations") or []:
                 if m.get("Status") == "PASS":
                     continue
+                sev = Severity.parse(m.get("Severity", "MEDIUM"))
+                if m["ID"] in TRIVY_HYGIENE_ONLY:
+                    sev = Severity.LOW  # image size and tidiness, not security
                 findings.append(Finding(
-                    rule_id=f"TRIVY-{m['ID']}", severity=Severity.parse(m.get("Severity", "MEDIUM")),
+                    rule_id=f"TRIVY-{m['ID']}", severity=sev,
                     title=m.get("Title", m["ID"]), file=target,
                     line=(m.get("CauseMetadata") or {}).get("StartLine"), tool="trivy",
                     evidence=m.get("Message", ""), fix=m.get("Resolution", ""), category="configuration",

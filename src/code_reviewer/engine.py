@@ -50,7 +50,7 @@ def _commit(root: Path) -> str:
         return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
     except (subprocess.CalledProcessError, FileNotFoundError):
-        return "not a git checkout"
+        return "not available (not a git checkout, e.g. uploaded as a zip)"
 
 
 def clone(url: str, ref: str | None, into: Path) -> Path:
@@ -128,6 +128,11 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
     progress(f"Running {len(scanners)} checks")
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(one, scanners))
+    # Trivy and the built-in check both report root containers; keep Trivy's (it names the exact rule).
+    trivy_root = {f.file for r in results if r.name == "trivy" for f in r.findings if f.rule_id == "TRIVY-DS-0002"}
+    for r in results:
+        if r.name == "project-hygiene":
+            r.findings = [f for f in r.findings if not (f.rule_id == "HYG-DOCKER-ROOT" and f.file in trivy_root)]
     # Bandit and our Semgrep rules often flag the same line; keep the TForge rule (it has the why/fix text).
     tf_lines = [(f.file, f.line or 0) for r in results if r.name == "semgrep" for f in r.findings]
     for r in results:
@@ -163,7 +168,7 @@ def _scrub(findings: list[Finding]) -> None:
     """Tools sometimes quote the secret they found (Bandit puts it in the title). Reports must not repeat it."""
     from .ai.redact import redact
     for f in findings:
-        f.title, f.evidence, f.why = redact(f.title)[0], redact(f.evidence)[0], redact(f.why)[0]
+        f.title, f.evidence, f.why = redact(f.title)[0].rstrip(". "), redact(f.evidence)[0], redact(f.why)[0]
 
 
 def _add_context(root: Path, findings: list[Finding], around: int = 3) -> None:

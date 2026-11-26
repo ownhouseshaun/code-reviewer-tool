@@ -164,6 +164,7 @@ PROFILE_NAME = ".code-reviewer.yml"
 MODEL_ID = re.compile(r"""["'`]((?:[a-z-]+/)?(?:claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+|o[134](?:-mini|-pro)?|gemini-[a-z0-9.-]+|"""
                       r"""llama[a-z0-9.-]*|mistral-[a-z0-9.-]+|mixtral-[a-z0-9.-]+|deepseek-[a-z0-9.-]+|"""
                       r"""command-r[a-z0-9.-]*|grok-[a-z0-9.-]+|whisper-[a-z0-9.-]+))["'`]""", re.I)
+DOMAIN_LIKE = re.compile(r"\.(com|ai|io|net|org|co|dev|app)$", re.I)  # llama-api.com is a web address, not a model
 CODE_ONLY = (".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".go", ".java", ".cs", ".rb", ".php",
              ".yaml", ".yml", ".json", ".toml")
 
@@ -206,7 +207,7 @@ def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
                 category="data-egress", regulations=["POPIA-20", "POPIA-21", "POPIA-72"]))
     models = p.approved_models
     if models is not None:
-        seen: set[tuple[str, str]] = set()
+        per_file: dict[str, list[tuple[int, str, str]]] = {}
         for f in iter_files(root, CODE_ONLY):
             r = rel(root, f)
             if "/fixtures/" in f"/{r}" or _is_test(r) or f.name.endswith(("-lock.json", ".lock")) or f.name == PROFILE_NAME:
@@ -219,16 +220,23 @@ def profile_checks(p, root: Path, inventory: list[dict]) -> list[Finding]:
                 for m in MODEL_ID.finditer(line):
                     model = m.group(1)
                     bare = model.split("/")[-1]
-                    if any(_norm(bare) == _norm(a) for a in models) or (r, bare) in seen:
+                    if DOMAIN_LIKE.search(model) or any(_norm(bare) == _norm(a) for a in models):
                         continue
-                    seen.add((r, bare))
-                    out.append(Finding(
-                        "PROFILE-UNAPPROVED-MODEL", Severity.HIGH,
-                        f"AI model not approved for this project: {model}", r, n, "built-in",
-                        evidence=line.strip()[:200],
-                        why=f"The project profile allows only {', '.join(models)}. Code that names another model "
-                            "can send prompts to it, often through a different provider.",
-                        fix="Use an approved model, or add this one to ai.approved_models with the owner's sign-off.",
-                        category="ai-provider", regulations=["ISO42001-A.10.3", "POPIA-21"]))
+                    if model not in {x[1] for x in per_file.get(r, [])}:
+                        per_file.setdefault(r, []).append((n, model, line.strip()))
+        # One finding per file: a list of eight model names is one decision, not eight problems.
+        for r, hits in per_file.items():
+            names = [h[1] for h in hits]
+            out.append(Finding(
+                "PROFILE-UNAPPROVED-MODEL", Severity.HIGH,
+                (f"AI model not approved for this project: {names[0]}" if len(names) == 1 else
+                 f"{len(names)} AI models not approved for this project: {', '.join(names[:4])}"
+                 + (f" and {len(names) - 4} more" if len(names) > 4 else "")),
+                r, hits[0][0], "built-in", evidence="; ".join(f"line {n}: {mdl}" for n, mdl, _ in hits)[:300],
+                why=f"The project profile allows only {', '.join(models)}. Code that names another model "
+                    "can send prompts to it, often through a different provider.",
+                fix="Use an approved model, or add the models that should be allowed to ai.approved_models with the "
+                    "owner's sign-off.",
+                category="ai-provider", regulations=["ISO42001-A.10.3", "POPIA-21"]))
     return out
 

@@ -248,3 +248,42 @@ def test_unwritable_report_folder_gives_a_clear_message(tmp_path, capsys):
         assert "Cannot write the reports" in capsys.readouterr().err
     finally:
         locked.chmod(0o700)
+
+
+# --- regressions from the first real web-app run (AEGIS, 2026-11-26) ------------------------------------
+
+def test_html_report_keeps_line_breaks_in_code():
+    html_out = report.to_html("```python\nline_one = 1\nline_two = 2\n```", "t")
+    assert "line_one = 1\nline_two = 2" in html_out
+
+
+def test_obvious_placeholder_secrets_are_set_aside():
+    from code_reviewer.scanners.secrets import _placeholder_secret
+    assert _placeholder_secret("text: 'Connect using api_key=sk-prod-a1b2c3d4e5f6g7h8 to fetch'")
+    assert not _placeholder_secret("api_key=" + "Zq8" + "Lm2Vx9Rt4Wp7Ns3K")
+
+
+def test_unapproved_models_are_grouped_and_domains_ignored(tmp_path):
+    from code_reviewer import profile
+    (tmp_path / ".code-reviewer.yml").write_text(profile.render(dict(
+        name="x", owner="o", description="", stage="existing", exposure="internal", users="staff", personal="n",
+        special="n", children="n", financial="n", cards="n", regions="ZA", uses_ai="y", providers="Anthropic",
+        models="claude-opus-5-5", ai_review="n", services="Anthropic")))
+    (tmp_path / "models.ts").write_text("\n".join(f"const m{i} = '{m}';" for i, m in enumerate(
+        ["openai/gpt-4o", "openai/gpt-4o-mini", "google/gemini-2.0-flash-001", "claude-opus-5-5"])) +
+        "\nconst HOSTS = { 'llama-api.com': 'Meta' };\n")
+    review, _ = execute(tmp_path, "t", [])
+    models = [f for f in review.findings if f.rule_id == "PROFILE-UNAPPROVED-MODEL"]
+    assert len(models) == 1 and models[0].title.startswith("3 AI models")
+    assert "llama-api.com" not in models[0].evidence and "claude-opus-5-5" not in models[0].evidence
+
+
+def test_compliance_table_and_coverage_agree(fixture_review):
+    from code_reviewer import standards
+    md = report.markdown(fixture_review, Severity.HIGH, None, [])
+    cov = {f"{c['standard']}-{c['id']}": c for c in standards.coverage(fixture_review)}
+    for code in ("ISO27001-A.8.3", "ISO27001-A.8.28", "ISO27001-A.5.17"):
+        n = cov[code]["findings"]
+        label = report.CLAUSES[code][0]
+        line = next(l for l in md.splitlines() if l.startswith(f"| {label} |"))
+        assert (f"{n} finding(s)" in line) if n else ("No issues found" in line), (code, n, line)

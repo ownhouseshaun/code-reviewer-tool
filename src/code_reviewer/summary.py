@@ -46,6 +46,7 @@ CHECK_NAMES = {
     "data-flows": "Where data goes: every outside service the code talks to",
     "strengths": "Good practices already in place",
     "ai-review": "AI review of each finding and of the riskiest files",
+    "project-profile": "Project profile: owner and settings are in place",
 }
 
 # Strengths that a finding in the same area contradicts.
@@ -84,7 +85,8 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
 
     name = (profile.name if profile and profile.present and profile.name else review.target)
     out = [f"# Code review summary: {name}", "",
-           f"Reviewed {review.started}, version {review.commit}. "
+           f"Reviewed {review.started}" + (f", version {review.commit}. " if not review.commit.startswith("not available")
+                                            else " (uploaded code, no version history). ")
            + (f"Project stage: **{profile.stage}**, {'reachable from the internet' if profile.is_public else 'internal'}."
               if profile and profile.present else "No project profile, so only the default checks ran."), ""]
 
@@ -206,12 +208,11 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     out += ["## Compliance", ""]
     if profile and profile.present:
         out += ["Regulations that apply to this project, from its profile: " + "; ".join(profile.applicable_regulations()) + ".", ""]
-    hits: dict[str, int] = defaultdict(int)
-    for f in gate_fs:
-        for c in clauses_for(f):
-            hits[c] += 1
-    hit_lines = [f"- {CLAUSES[c][0]} ({CLAUSES[c][1]}): {_count(n, 'related finding')}."
-                 for c, n in hits.items() if c in CLAUSES]
+    hit_lines = []
+    for c, (label, title) in CLAUSES.items():
+        n = len(standards.findings_for(c, gate_fs))
+        if n:
+            hit_lines.append(f"- {label} ({title}): {_count(n, 'related finding')}.")
     out += hit_lines or ["- No findings relate to the clauses the automated checks cover."]
     out += ["", "### ISO standards", ""]
     cov = standards.coverage(review)

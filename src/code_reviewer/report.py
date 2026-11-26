@@ -137,12 +137,9 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
             "Automated checks only. \"No issues found\" means these checks found nothing, not that the "
             "clause is met.", "",
             "| Clause | Title | Result |", "|---|---|---|"]
-    hits: dict[str, list[Finding]] = {}
-    for f in fs:
-        for c in clauses_for(f):
-            hits.setdefault(c, []).append(f)
+    gate_fs = [f for f in fs if f.tool != "ai-review"]
     for code, (label, title) in CLAUSES.items():
-        found = hits.get(code, [])
+        found = standards.findings_for(code, gate_fs)
         if found:
             worst = max(f.severity for f in found)
             res = f"**{len(found)} finding(s)**, worst {worst.name}"
@@ -247,7 +244,7 @@ def to_html(md: str, title: str) -> str:
             in_code = not in_code
             continue
         if in_code:
-            body.append(html.escape(line))
+            body.append(html.escape(line) + "\n")  # keep line breaks inside code blocks
             continue
         if in_table and not line.startswith("|"):
             body.append("</table>"); in_table = False
