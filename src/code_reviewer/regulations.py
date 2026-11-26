@@ -47,6 +47,10 @@ CLAUSES: dict[str, tuple[str, str]] = {
     # ISO 9001:2015
     "ISO9001-8.3.4": ("ISO 9001 8.3.4", "Design and development controls"),
     "ISO9001-10.2": ("ISO 9001 10.2", "Nonconformity and corrective action"),
+    # Switched on by the project profile: EU users (GDPR) and card payments (PCI DSS)
+    "GDPR-32": ("GDPR Art 32", "Security of processing"),
+    "GDPR-44": ("GDPR Art 44", "General principle for transfers"),
+    "PCI-3": ("PCI DSS v4.0 Req 3", "Protect stored account data"),
 }
 
 # Findings without explicit clauses map by category.

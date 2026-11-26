@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.0 (2026-11-26)
+- The project profile now changes the review, and each report says how ("How this project's profile shaped the
+  review"). Internet-facing projects: reachable weaknesses raised to HIGH, security headers and rate limiting
+  required. Special, children's or financial data: privacy findings raised. Card payments: card numbers are
+  BLOCKERs (new Luhn-checked card number check, published test cards ignored) with PCI DSS. EU users: GDPR Art 32
+  and 44. AI marked unused but found in the code: HIGH. Owner's description and notes go into the reports and the
+  AI review's context.
+- New profile settings: strictness (fail at MED), test code (relaxed or strict), folders to leave out.
+- "What it does" is no longer lost when the profile is read back.
+- Web and installed app: delete a project (type its name to confirm) or a single review; admins only on the web app.
+  The profile is a section that opens on demand, with a line under each setting saying what it changes.
+- Private repositories by link, with a read-only token kept outside the app's pages (OS key store or server
+  environment), passed to git in its environment and removed from error messages. Clearer messages when a
+  repository can't be fetched.
+- All times in South African time (SAST), including older records; `CODE_REVIEWER_TZ` changes it.
+- Recent reviews show project names; a project's "last change" updates when a review finishes.
+- The base64 rule no longer flags building an HTTP Basic login header (`user:token`).
+
 ## 0.7.1 (2026-11-26)
 Fixes from the first ATLAS review (a large TypeScript monorepo): fewer false alarms and no duplicate entries.
 - One finding per package version for known vulnerabilities, listing every CVE and the one version that fixes them

@@ -8,7 +8,7 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH).parent
 datas, binaries, hidden = [], [], []
 for pkg in ("semgrep", "bandit", "pip_audit", "detect_secrets", "code_reviewer", "uvicorn", "webview",
-            "keyring", "platformdirs", "anthropic"):
+            "keyring", "platformdirs", "anthropic", "tzdata"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h
 # Public law texts (POPIA, EU AI Act) and the policies README. ISO texts are not bundled (copyright).

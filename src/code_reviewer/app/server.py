@@ -22,10 +22,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from .. import __version__, profile as profile_mod
+from .. import __version__, profile as profile_mod, timefmt
 from . import intake
 from .jobs import Job, Worker, validate_profile_text
-from .security import AISettings, Audit, LoginLimiter, Sessions, Users, csrf_ok, load_or_create_secret
+from .security import AISettings, Audit, GitTokens, LoginLimiter, Sessions, Users, csrf_ok, load_or_create_secret
 from .store import Store
 
 MAX_UPLOAD = int(os.environ.get("CODE_REVIEWER_MAX_UPLOAD", str(500 * 1024 * 1024)))
@@ -58,13 +58,15 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(data_dir)
     ai = AISettings(data_dir / "ai-settings.json", mode)
-    worker = Worker(store, ai.for_engine)
+    git_tokens = GitTokens(mode)
+    worker = Worker(store, ai.for_engine, git_tokens.get)
     users = Users(data_dir / "users.json")
     audit = Audit(data_dir / "audit.log")
     limiter = LoginLimiter()
     sessions = Sessions(load_or_create_secret(data_dir / ".session-secret"))
     desktop_csrf = secrets.token_urlsafe(16)
     env = Environment(loader=PackageLoader("code_reviewer.app", "templates"), autoescape=select_autoescape())
+    env.filters["local"] = timefmt.local   # every time on screen in South African time (or CODE_REVIEWER_TZ)
     app = FastAPI(title="Code Reviewer", docs_url=None, redoc_url=None, openapi_url=None)
 
     # --- who is asking ----------------------------------------------------------------------------------
@@ -151,7 +153,9 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     # --- projects ---------------------------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
-        return page("home.html", request, projects=store.projects(), runs=store.runs(limit=10))
+        projects = store.projects()
+        return page("home.html", request, projects=projects, runs=store.runs(limit=10),
+                    names={p["id"]: p["name"] for p in projects}, deleted=request.query_params.get("deleted", ""))
 
     @app.post("/projects")
     def create_project(request: Request, name: str = Form(...), csrf: str = Form(...)):
@@ -179,7 +183,9 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         except Exception:
             answers = profile_mod.to_answers(profile_mod.Profile())
         return page("project.html", request, project=proj, profile_text=text, runs=store.runs(proj["id"]),
-                    problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS))
+                    problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
+                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status(),
+                    can_delete=mode == "desktop" or bool((current(request) or {}).get("a")))
 
     @app.post("/projects/{pid}/profile")
     def save_profile(request: Request, pid: str, profile_text: str = Form(...), csrf: str = Form(...)):
@@ -208,6 +214,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             "financial": yn("financial"), "cards": yn("cards"), "regions": f("regions", "ZA"),
             "uses_ai": yn("uses_ai"), "providers": f("providers"), "models": f("models"), "ai_review": yn("ai_review"),
             "services": f("services"), "routes": f("routes"), "notes": f("notes"),
+            "gate": f("gate", "standard"), "test_code": f("test_code", "relaxed"), "skip": f("skip"),
         }
         store.save_profile(pid, profile_mod.render(answers))
         audit.log(user["u"], "profile-saved", pid, ip(request))
@@ -260,7 +267,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         except KeyError:
             raise HTTPException(404, "No such review.")
         files = {k: (store.report_dir(rid) / f).exists() for k, (f, _) in REPORT_FILES.items()}
-        return page("run.html", request, run=run, project=store.project(run["project"]), files=files)
+        return page("run.html", request, run=run, project=store.project(run["project"]), files=files,
+                    can_delete=mode == "desktop" or bool((current(request) or {}).get("a")))
 
     @app.get("/runs/{rid}/status")
     def run_status(rid: str):
@@ -286,14 +294,49 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         return FileResponse(path, media_type=media, filename=fname if download else None,
                             content_disposition_type="attachment" if download else "inline")
 
+    # --- deleting ---------------------------------------------------------------------------------------
+    def need_delete_rights(user: dict) -> None:
+        if mode == "web" and not user.get("a"):
+            raise HTTPException(403, "Only an administrator can delete projects and reviews.")
+
+    @app.post("/projects/{pid}/delete")
+    def delete_project(request: Request, pid: str, csrf: str = Form(...), confirm_name: str = Form("")):
+        user = need_csrf(request, csrf)
+        need_delete_rights(user)
+        try:
+            proj = store.project(pid)
+        except KeyError:
+            raise HTTPException(404, "No such project.")
+        if confirm_name.strip() != proj["name"]:
+            raise HTTPException(400, f"Type the project name exactly ({proj['name']}) to delete it.")
+        try:
+            gone = store.delete_project(pid)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+        audit.log(user["u"], "project-deleted", f"{pid} ({gone} reviews)", ip(request))
+        return RedirectResponse(f"/?deleted={proj['name'][:60]}", status_code=303)
+
+    @app.post("/runs/{rid}/delete")
+    def delete_run(request: Request, rid: str, csrf: str = Form(...)):
+        user = need_csrf(request, csrf)
+        need_delete_rights(user)
+        try:
+            pid = store.delete_run(rid)
+        except KeyError:
+            raise HTTPException(404, "No such review.")
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+        audit.log(user["u"], "review-deleted", rid, ip(request))
+        return RedirectResponse(f"/projects/{pid}", status_code=303)
+
     # --- settings ---------------------------------------------------------------------------------------
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, saved: int = 0):
-        return page("settings.html", request, ai=ai.get(), saved=saved)
+        return page("settings.html", request, ai=ai.get(), saved=saved, tokens=git_tokens.status())
 
     @app.post("/settings")
     def save_settings(request: Request, csrf: str = Form(...), base_url: str = Form(""), model: str = Form(""),
-                      key: str = Form("")):
+                      key: str = Form(""), github_token: str = Form(""), bitbucket_token: str = Form("")):
         user = need_csrf(request, csrf)
         if mode == "web" and not user.get("a"):
             raise HTTPException(403, "Only an administrator can change settings.")
@@ -301,6 +344,10 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
                                                   "http://llm-gateway")):
             raise HTTPException(400, "The gateway address must use https (or be a local/ATLAS gateway).")
         ai.save(base_url, model, key or None)
+        for host, tok in (("github.com", github_token), ("bitbucket.org", bitbucket_token)):
+            if tok.strip():
+                git_tokens.save(host, tok)
+                audit.log(user["u"], "repo-token-saved", host, ip(request))
         audit.log(user["u"], "settings-saved", f"base_url={'set' if base_url else 'none'} key={'changed' if key else 'kept'}",
                   ip(request))
         return RedirectResponse("/settings?saved=1", status_code=303)

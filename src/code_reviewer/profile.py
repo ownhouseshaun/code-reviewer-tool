@@ -55,7 +55,12 @@ approved_services: {services}
 
 sensitive_routes: {routes}            # extra routes that must require login, e.g. [/billing, /export]
 
-notes: {notes}                       # anything a reviewer should know about this project
+notes: {notes}                       # anything a reviewer should know; also given to the AI review as context
+
+review:
+  strictness: {gate}             # standard = fail at HIGH; strict = fail at MED too (new projects are always strict)
+  test_code: {test_code}         # relaxed = issues only in test code are noted at LOW; strict = full severity
+  skip_paths: {skip}             # folders left out of the review, e.g. [vendor, docs/generated]; listed in the report
 """
 
 QUESTIONS = [
@@ -76,6 +81,9 @@ QUESTIONS = [
     ("models", "Approved AI models (comma list)", ""),
     ("ai_review", "Allow redacted code to be sent to Claude for the AI review? [y/n]", "y"),
     ("services", "Approved outside services (comma list, can be empty)", ""),
+    ("gate", "How strict? standard = fail at HIGH, strict = fail at MED too [standard/strict]", "standard"),
+    ("test_code", "Issues only in test code: relaxed (noted at LOW) or strict (full severity)? [relaxed/strict]", "relaxed"),
+    ("skip", "Folders to leave out of the review (comma list, can be empty)", ""),
 ]
 
 
@@ -93,7 +101,26 @@ class Profile:
     approved_services: list[str] | None = None   # None = not declared, so not enforced
     sensitive_routes: list[str] = field(default_factory=list)
     notes: str = ""
+    description: str = ""
+    strictness: str = "standard"   # standard | strict
+    test_code: str = "relaxed"     # relaxed | strict
+    skip_paths: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+
+    @property
+    def internet_facing(self) -> bool:
+        """Reachable from the internet, or used by customers or the public."""
+        return self.exposure == "public" or any(u in ("customers", "public") for u in self.users)
+
+    @property
+    def sensitive_data(self) -> list[str]:
+        """The kinds of higher-risk personal information the profile declares."""
+        names = {"special_personal_information": "special personal information", "children": "children's information",
+                 "financial": "financial information", "card_payments": "card payments"}
+        out = [label for key, label in names.items() if self.data.get(key)]
+        if "children" in self.users and "children's information" not in out:
+            out.append("children's information")
+        return out
 
     @property
     def is_public(self) -> bool:
@@ -163,6 +190,21 @@ def load(root: Path) -> Profile:
     p.approved_services = _as_list(raw["approved_services"]) if raw.get("approved_services") else None
     p.sensitive_routes = _as_list(raw.get("sensitive_routes"))
     p.notes = str(raw.get("notes") or "")
+    p.description = str(proj.get("description") or "")
+    rv = raw.get("review") or {}
+    p.strictness = str(rv.get("strictness", "standard")).lower()
+    p.test_code = str(rv.get("test_code", "relaxed")).lower()
+    p.skip_paths = [x.strip().strip("/") for x in _as_list(rv.get("skip_paths")) if x.strip().strip("/")]
+    if p.strictness not in ("standard", "strict"):
+        p.problems.append(f"review.strictness {p.strictness!r} not understood; treated as 'strict' to be safe")
+        p.strictness = "strict"
+    if p.test_code not in ("relaxed", "strict"):
+        p.problems.append(f"review.test_code {p.test_code!r} not understood; treated as 'strict' to be safe")
+        p.test_code = "strict"
+    for sp in p.skip_paths:
+        if sp.startswith("..") or sp.startswith("/") or sp in (".", ""):
+            p.problems.append(f"review.skip_paths entry {sp!r} ignored: give a folder inside the project")
+    p.skip_paths = [sp for sp in p.skip_paths if not (sp.startswith("..") or sp in (".", ""))]
     if p.stage not in ("new", "existing"):
         p.problems.append(f"stage {p.stage!r} not understood; treated as 'existing'")
         p.stage = "existing"
@@ -187,7 +229,11 @@ def render(answers: dict[str, str]) -> str:
     a = dict(answers)
     for k in ("personal", "special", "children", "financial", "cards", "uses_ai", "ai_review"):
         a[k] = _yn(a.get(k, "n"))
-    for k in ("users", "regions", "providers", "models", "services", "routes"):
+    a.setdefault("gate", "standard")
+    a.setdefault("test_code", "relaxed")
+    a["gate"] = a["gate"].strip().lower() if a["gate"].strip().lower() in ("standard", "strict") else "standard"
+    a["test_code"] = a["test_code"].strip().lower() if a["test_code"].strip().lower() in ("relaxed", "strict") else "relaxed"
+    for k in ("users", "regions", "providers", "models", "services", "routes", "skip"):
         a[k] = _ylist(a.get(k, ""))
     for k in ("name", "owner", "description", "notes"):
         a[k] = yaml.safe_dump(a.get(k, ""), default_style='"').strip()
@@ -218,11 +264,12 @@ def can_ask() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def to_answers(p: "Profile", description: str = "") -> dict[str, str]:
+def to_answers(p: "Profile", description: str | None = None) -> dict[str, str]:
     """The reverse of render(): a loaded profile as form answers, so the apps can show it as a form."""
     yn = lambda v: "y" if v else "n"  # noqa: E731
     return {
-        "name": p.name, "owner": p.owner, "description": description, "stage": p.stage, "exposure": p.exposure,
+        "name": p.name, "owner": p.owner, "description": p.description if description is None else description,
+        "stage": p.stage, "exposure": p.exposure,
         "users": ", ".join(p.users), "personal": yn(p.data.get("personal_information")),
         "special": yn(p.data.get("special_personal_information")), "children": yn(p.data.get("children")),
         "financial": yn(p.data.get("financial")), "cards": yn(p.data.get("card_payments")),
@@ -230,4 +277,5 @@ def to_answers(p: "Profile", description: str = "") -> dict[str, str]:
         "providers": ", ".join(p.ai.get("approved_providers") or []),
         "models": ", ".join(p.ai.get("approved_models") or []), "ai_review": yn(p.ai.get("ai_review")),
         "services": ", ".join(p.approved_services or []), "routes": ", ".join(p.sensitive_routes), "notes": p.notes,
+        "gate": p.strictness, "test_code": p.test_code, "skip": ", ".join(p.skip_paths),
     }

@@ -106,7 +106,7 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     out = [f"# Code review summary: {name}", "",
            f"Reviewed {review.started}" + (f", version {review.commit}. " if not review.commit.startswith("not available")
                                             else " (uploaded code, no version history). ")
-           + (f"Project stage: **{profile.stage}**, {'reachable from the internet' if profile.is_public else 'internal'}."
+           + (f"Project stage: **{profile.stage}**, {'internet-facing' if profile.internet_facing else 'internal'}."
               if profile and profile.present else "No project profile, so only the default checks ran."), ""]
 
     # 1. Verdict in plain words
@@ -189,6 +189,11 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     out.append("")
 
     # 6. What worked well
+    if review.profile_effects:
+        out += ["## How this project's profile shaped the review", "",
+                "These settings come from the project profile and changed what was checked or how serious it is:", ""]
+        out += [f"- {e}." for e in review.profile_effects]
+        out.append("")
     out += ["## What is working well", ""]
     good = [s for s in strengths if not (CONTRADICTED_BY.get(s["area"], set()) & found_cats)]
     partly = [s for s in strengths if CONTRADICTED_BY.get(s["area"], set()) & found_cats]

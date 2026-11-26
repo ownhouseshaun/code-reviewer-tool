@@ -49,4 +49,7 @@ code-reviewer-web serve --host 0.0.0.0 --port 8600 --data /srv/code-reviewer
 
 Put it behind HTTPS (e.g. nginx with the internal CA) and add `--https` so cookies are marked Secure.
 The AI key is set as `CODE_REVIEWER_AI_KEY` in the server's environment, never in the app.
+Private repositories: set a read-only token as `CODE_REVIEWER_GITHUB_TOKEN` or `CODE_REVIEWER_BITBUCKET_TOKEN`
+(Docker: `-e CODE_REVIEWER_GITHUB_TOKEN=...` on `docker run`). The installed app keeps tokens in the OS key store,
+set on its Settings page. Times are shown in South African time; set `CODE_REVIEWER_TZ` to change it.
 Docker: see the comments in the `Dockerfile`.

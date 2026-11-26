@@ -20,12 +20,12 @@ import os
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from itsdangerous import BadSignature, URLSafeTimedSerializer
+from .. import timefmt
 
 KEYRING_SERVICE = "tforge-code-reviewer"
 SESSION_SECONDS = 8 * 3600
@@ -122,10 +122,46 @@ class Audit:
         self._lock = threading.Lock()
 
     def log(self, who: str, action: str, detail: str = "", ip: str = "") -> None:
-        line = json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": who,
+        line = json.dumps({"time": timefmt.now().isoformat(timespec="seconds"), "user": who,
                            "action": action, "detail": detail, "ip": ip})
         with self._lock, open(self.path, "a") as f:
             f.write(line + "\n")
+
+
+# --- private repository tokens ----------------------------------------------------------------------------
+GIT_HOST_KEYS = {"github.com": "GITHUB", "bitbucket.org": "BITBUCKET"}
+
+
+class GitTokens:
+    """Read-only access tokens for private repositories, one per host.
+
+    Installed app: kept in the OS key store, set on the Settings page. Web app: set by the administrator as
+    CODE_REVIEWER_GITHUB_TOKEN / CODE_REVIEWER_BITBUCKET_TOKEN in the server environment; never typed into or
+    stored by the web app, like the AI key."""
+
+    def __init__(self, mode: str):
+        self.mode = mode
+
+    def get(self, host: str) -> str | None:
+        key = GIT_HOST_KEYS.get((host or "").lower())
+        if not key:
+            return None
+        if self.mode == "web":
+            return os.environ.get(f"CODE_REVIEWER_{key}_TOKEN") or None
+        try:
+            import keyring
+            return keyring.get_password(KEYRING_SERVICE, f"git-{key.lower()}")
+        except Exception:
+            return None
+
+    def save(self, host: str, token: str) -> None:
+        key = GIT_HOST_KEYS.get(host)
+        if self.mode == "desktop" and key and token:
+            import keyring
+            keyring.set_password(KEYRING_SERVICE, f"git-{key.lower()}", token.strip())
+
+    def status(self) -> dict[str, bool]:
+        return {host: bool(self.get(host)) for host in GIT_HOST_KEYS}
 
 
 # --- AI settings ------------------------------------------------------------------------------------------

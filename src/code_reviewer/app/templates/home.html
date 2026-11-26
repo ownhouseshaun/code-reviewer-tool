@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
+{% if deleted %}<p class="notice pass">Deleted the project {{ deleted }} and all its reviews.</p>{% endif %}
 <div class="card">
   <h1>Projects</h1>
   <p class="muted">Each project keeps its profile and every review. Add a project, then review its code from a zip,
@@ -14,7 +15,7 @@
   <h2>Your projects</h2>
   {% if projects %}
   <table><tr><th>Project</th><th>Last change</th></tr>
-  {% for p in projects %}<tr><td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td><td class="muted">{{ p.updated }}</td></tr>{% endfor %}
+  {% for p in projects %}<tr><td><a href="/projects/{{ p.id }}">{{ p.name }}</a></td><td class="muted">{{ p.updated|local }}</td></tr>{% endfor %}
   </table>
   {% else %}<p class="muted">No projects yet.</p>{% endif %}
 </div>
