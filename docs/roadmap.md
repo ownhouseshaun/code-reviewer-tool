@@ -47,6 +47,13 @@ previous stage is complete: every step `[x]`, tested, reviewed, and the exit gat
 
 ## Stage 1: Automated review, no AI
 
+**Order of work (agreed 2026-11-27):** first build everything the system needs (rest of 1.B, all of 1.C, 1.D,
+1.E); then verify it independently against well-known deliberately vulnerable public apps and fix every miss
+(1.B.13); only then involve people: senior feedback (1.B.10, 1.G), live testing (1.F), IT for the installed app
+(1.A.9). TForge policies (1.C.15) are added whenever they arrive. Known limit even when Stage 1 is complete:
+without AI the tool cannot reliably judge business logic ("can user A see user B's records"); senior review covers
+it until Stage 2.
+
 ### 1.A Foundations
 - [x] 1.A.1 Three versions on one engine: command, installed app, web app (0.7.0)
 - [x] 1.A.2 Per-project profile that changes the checks; new and existing stages (0.8.0)
