@@ -141,3 +141,20 @@ def test_unquoted_secrets_in_sent_files_are_redacted(tmp_path):
     f = Finding("X", Severity.HIGH, "t", "settings.py", 2, "test")
     req = build_requests(tmp_path, [f])[0]
     assert "abcdefgh12345678" not in req.content and "    2| API_KEY=[REDACTED:SECRET]" in req.content
+
+
+def test_ai_review_is_locked_in_stage_1(tmp_path, monkeypatch):
+    """Roadmap principle 6: nothing is sent to an AI model until Stage 2's IP masking is built and proven,
+    even when a profile allows the AI review."""
+    from code_reviewer import engine, profile as profile_mod
+    monkeypatch.delenv("CODE_REVIEWER_STAGE2_AI", raising=False)
+    sent = []
+    class Boom:
+        def __init__(self, *a, **k): pass
+        def review(self, *a, **k): sent.append(1); raise AssertionError("must not send")
+    import code_reviewer.ai.review as ai_review
+    monkeypatch.setattr(ai_review, "AIReviewer", Boom)
+    (tmp_path / "app.py").write_text("x = 1\n")
+    (tmp_path / ".code-reviewer.yml").write_text("project:\n  name: t\n  owner: Shaun\nai:\n  uses_ai: true\n  ai_review: true\n")
+    out = engine.run_review(tmp_path, "t", tmp_path / "out", profile_mod.load(tmp_path), ai=True)
+    assert sent == [] and out.ai_status.startswith("off: locked until Stage 2")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4 (2026-11-27)
+- docs/roadmap.md: the principles every change follows (no assumptions, no single check trusted alone, nothing left
+  out, accuracy measured, strict by default, TForge IP never leaves unprotected, people decide until the tool has
+  earned trust) and the stages set by the product owner (1: automated review without AI; 2: AI with IP masking;
+  3-4: the tool does the final review; 5: AI fixes), with proposed criteria for moving between stages.
+- The AI review is locked in Stage 1: even when a profile allows it, nothing is sent to an AI model until Stage 2's
+  masking of TForge code is built and proven. A dry run (sends nothing) remains for testing the masking.
+
 ## 0.9.3 (2026-11-27)
 - Never "safe" on an assumption: SQL whose column or table names are built at run time (values parameterised) is HIGH,
   not MED. The review cannot prove no caller passes a name from a request, so the code is "Not ready yet" until the

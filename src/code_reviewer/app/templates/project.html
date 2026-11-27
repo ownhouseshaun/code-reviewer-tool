@@ -41,8 +41,9 @@
         {% endif %}
       </div>
     </div>
-    <label class="inline"><input type="checkbox" name="use_ai" value="1" {% if a.ai_review == 'y' %}checked{% else %}disabled{% endif %}>
-      Include the AI review {% if a.ai_review != 'y' %}<span class="muted">(switched off in this project's profile)</span>{% endif %}</label>
+    <label class="inline"><input type="checkbox" name="use_ai" value="1" disabled>
+      Include the AI review <span class="muted">(locked until Stage 2: nothing is sent to an AI model until masking of
+      TForge code is built and proven)</span></label>
     <p><button type="submit">Start review</button> <span class="muted">The code is only read, never run. It is kept
       encrypted for {{ hold_minutes }} minutes so you can run the review again, then deleted automatically.</span></p>
   </form>
