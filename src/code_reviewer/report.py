@@ -101,25 +101,6 @@ def groups(findings: list, fail_at: Severity) -> list[tuple[int, str]]:
     return sorted(((n, name) for name, n in tally.items()), reverse=True)
 
 
-def policy_status(policies_dir: Path | None) -> list[tuple[str, str, str]]:
-    rows = []
-    def has(sub: str) -> list[Path]:
-        d = policies_dir / sub if policies_dir else None
-        return sorted(p for p in d.iterdir() if p.is_file() and not p.name.startswith(".")) if d and d.exists() else []
-    tforge = has("tforge")
-    rows.append(("TForge internal policies (AI, privacy, infosec, acceptable use)",
-                 Status.RAN if tforge else Status.NOT_CHECKED,
-                 ", ".join(p.name for p in tforge) if tforge else "No TForge policy supplied yet: policy checks are not run and not counted as passed."))
-    laws = [p.name for p in has("laws")]
-    rows.append(("POPIA and EU AI Act technical controls", Status.RAN if laws else Status.NOT_CHECKED,
-                 f"Checked by the privacy, AI and data-flow rules against: {', '.join(laws)}" if laws
-                 else "Source texts not on file."))
-    rows.append(("ISO/IEC 42001:2023, ISO/IEC 27001:2022, ISO 9001:2015", Status.RAN,
-                 "Every clause and Annex A control is mapped (see Standards coverage). Numbering checked against the "
-                 "official texts; the texts themselves are not stored in the repository."))
-    return rows
-
-
 def _sev_counts(findings: list[Finding]) -> str:
     return " · ".join(f"{s.name} {sum(f.severity == s for f in findings)}" for s in sorted(Severity, reverse=True))
 
@@ -228,28 +209,34 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     out += ["", "### Standards coverage: every clause and control", "",
             "Each clause and Annex A control of the three ISO standards, with how this review covers it. "
             "**issues**: findings mapped to it. **clear**: checked, nothing found. **gap**: a required practice is "
-            "missing. **evidence**: this review supports it; people own the process. **people**: outside what a code "
+            "missing. **evidence**: this review supports it; people own the process. **notification**: an organisational duty outside what a code "
             "review can verify.", ""]
     cov = standards.coverage(review)
     for std, name in standards.STANDARD_NAMES.items():
         rows = [c for c in cov if c["standard"] == std]
-        tally = {k: sum(1 for c in rows if c["status"] == k) for k in ("issues", "gap", "clear", "evidence", "people")}
+        tally = {k: sum(1 for c in rows if c["status"] == k) for k in ("issues", "gap", "clear", "evidence", "notification")}
         out += [f"#### {name}", "",
                 f"{len(rows)} items: {tally['issues']} with issues, {tally['gap']} gaps, {tally['clear']} checked and clear, "
-                f"{tally['evidence']} supported by evidence, {tally['people']} for people.", "",
+                f"{tally['evidence']} supported by evidence, {tally['notification']} notifications (organisational duties, never passed or failed).", "",
                 "| Ref | Title | Result | How it is covered |", "|---|---|---|---|"]
         for c in rows:
             res = {"issues": f"**issues ({c['findings']}, worst {c['worst']})**", "gap": "**gap**"}.get(c["status"], c["status"])
             out.append(f"| {c['id']} | {c['title']} | {res} | {c['how']} |")
         out.append("")
 
-    out += ["", "### Checks a code review cannot do", "",
-            "These need people and documents. They are listed on every report.", ""]
-    out += [f"- [ ] **{ref}:** {text}" for ref, text in ORGANISATIONAL]
+    out += ["", "### Notifications: what a code review cannot check", "",
+            "Notifications: organisational duties that need people and documents. They are not part of the code "
+            "review's result: never passed or failed. Listed on every report as a reminder.", ""]
+    out += [f"- **Notification · {ref}:** {text}" for ref, text in ORGANISATIONAL]
 
-    out += ["", "## 6. Policies", "", "| Area | Status | Notes |", "|---|---|---|"]
-    for area, st, note in policy_status(policies_dir):
-        out.append(f"| {area} | **{st}** | {note} |")
+    from .policy_register import rows as register_rows
+    out += ["", "## 6. Policies and documents applied", "",
+            "Every document the reviewer has been given, the version used (fingerprint) and how this review applies "
+            "it. Nothing given to the tool is silently ignored.", "",
+            "| Document | Status | How it is applied | File | Fingerprint |", "|---|---|---|---|---|"]
+    for r in register_rows(policies_dir):
+        out.append(f"| {r['document']} | **{r['status']}** | {r['how']} | {r['file']} | {r['sha256']} |")
+    out.append("")
 
     if review.accepted or baseline_notes:
         out += ["", "## 7. Accepted exceptions and exclusions", ""]

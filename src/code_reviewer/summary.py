@@ -247,18 +247,19 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
         auto = [c for c in rows if c["treatment"] == standards.AUTOMATED]
         bad = [c for c in auto if c["status"] in ("issues", "gap")]
         ev = sum(1 for c in rows if c["status"] == "evidence")
-        ppl = sum(1 for c in rows if c["status"] == "people")
+        ppl = sum(1 for c in rows if c["status"] == "notification")
         line = (f"- **{name}** ({len(rows)} clauses and controls): {len(auto)} checked in the code"
                 + (f", of which {len(bad)} need attention" if bad else ", all clear")
-                + f"; {ev} supported by this review's records; {ppl} need people and documents.")
+                + f"; {ev} supported by this review's records; {ppl} are organisational duties (notifications below, never passed or failed).")
         out.append(line)
         for c in bad:
             what = f"{c['findings']} related finding{'s' if c['findings'] != 1 else ''}" if c["status"] == "issues" \
                 else "a required practice is missing"
             out.append(f"    - {c['id']} {c['title']}: {what}.")
     out += ["", "The technical report lists every clause and control with how it is covered."]
-    out += ["", "A code review cannot confirm these. Someone needs to:", ""]
-    out += [f"- [ ] {ref}: {text}" for ref, text in ORGANISATIONAL]
+    out += ["", "**Notifications** (organisational duties: not part of this review's result, never passed or failed). "
+            "Someone at TForge needs to make sure that:", ""]
+    out += [f"- {ref}: {text}" for ref, text in ORGANISATIONAL]
     out.append("")
 
     # 10. Limits

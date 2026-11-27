@@ -107,9 +107,30 @@ def test_baseline_accepts_only_valid_unexpired_entries(tmp_path):
 
 
 def test_policy_checks_are_not_checked_without_tforge_policies(tmp_path):
+    from code_reviewer.policy_register import rows
     (tmp_path / "tforge").mkdir()
-    rows = report.policy_status(tmp_path)
-    assert rows[0][1] == Status.NOT_CHECKED
+    (tmp_path / "laws").mkdir()
+    (tmp_path / "laws" / "something-new.pdf").write_bytes(b"%PDF new law")
+    got = {r["file"]: r for r in rows(tmp_path)}
+    assert got["tforge/"]["status"] == "NOT CHECKED"
+    assert got["laws/something-new.pdf"]["status"] == "NOT MAPPED"      # never silently ignored
+
+
+def test_every_document_given_to_the_reviewer_is_in_the_register():
+    """Non-negotiable: a document added to policies/ without an entry fails the build."""
+    from code_reviewer.engine import DEFAULT_POLICIES
+    from code_reviewer.policy_register import rows
+    unmapped = [r["file"] for r in rows(DEFAULT_POLICIES) if r["status"] == "NOT MAPPED"]
+    assert unmapped == [], f"add these to policy_register.REGISTER: {unmapped}"
+    files = {r["file"] for r in rows(DEFAULT_POLICIES)}
+    assert any("popia" in f for f in files) and any("nist-ai-rmf-1.0" in f for f in files)
+
+
+def test_organisational_duties_are_notifications_never_pass_or_fail(fixture_review):
+    tech = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "Notification · POPIA s55" in tech and "- [ ]" not in tech
+    assert "| people |" not in tech and "| notification |" in tech
+    assert "## 6. Policies and documents applied" in tech
 
 
 def test_cli_writes_all_reports_and_exit_code(tmp_path):
@@ -164,7 +185,7 @@ def test_data_destinations_inventory(fixture_review):
 def test_report_has_compliance_and_checklist(fixture_review):
     md = report.markdown(fixture_review, Severity.HIGH, None, [])
     assert "## 5. Compliance summary" in md and "POPIA s19" in md
-    assert "Checks a code review cannot do" in md and "- [ ] **POPIA s72:**" in md
+    assert "Notifications: what a code review cannot check" in md and "**Notification · POPIA s72:**" in md
     assert "## 4. Where data goes" in md
 
 

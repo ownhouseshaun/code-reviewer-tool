@@ -5,7 +5,7 @@ Each clause and Annex A control is listed with one of three treatments:
 - AUTOMATED: checked in the code by the named checks. Findings mapped to it appear in the report.
 - EVIDENCE:  the review produces evidence for it (reports, traceability, known-issue tracking), but people
              own the process the standard requires.
-- PEOPLE:    a code review cannot verify it. It appears on the people checklist.
+- PEOPLE:    an organisational duty a code review cannot verify. Shown as a NOTIFICATION, never passed or failed.
 
 Numbers and titles were taken from the official texts (first, third and fifth editions respectively). The
 "how" wording is TForge's own. The ISO texts themselves are copyright and are not stored in this repository.
@@ -371,7 +371,9 @@ def coverage(review) -> list[dict]:
     rows = []
     for item in ITEMS:
         row = {"standard": item.standard, "id": item.id, "title": item.title, "treatment": item.treatment,
-               "how": item.how, "status": item.treatment, "findings": 0, "worst": None}
+               "how": item.how, "findings": 0, "worst": None,
+               # Organisational duties are notifications: never passed or failed, they are not about the code.
+               "status": "notification" if item.treatment == PEOPLE else item.treatment}
         if item.treatment == AUTOMATED:
             keys = AUTOMATED_MAP.get(item.code, set())
             hits = findings_for(item.code, findings)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2 (2026-11-27): Phase 2 started
+- Organisational duties (an Information Officer, contracts, policies, training ...) are Notifications: never passed
+  or failed, because they are not about the code. Reports say so wherever they appear.
+- New "Policies and documents applied" register on every report: every document the reviewer has been given, the
+  fingerprint of the file used, and exactly how it is applied, including what is not applied yet. A document added
+  to policies/ without an entry fails the build; at run time it shows as NOT MAPPED, never silently ignored.
+- ISO mapping re-verified against the supplied official texts: ISO 27001 (all 93 Annex A controls and clauses 4-10),
+  ISO 42001 (all 65 items), ISO 9001 (all 38). The re-supplied POPIA, EU AI Act, NIST and guide files are identical
+  to the copies in policies/.
+
 ## 0.9.1 (2026-11-27)
 - More accurate SQL findings, from a real review: when every value is passed as a parameter and only column or table
   names are built into the SQL (`SET {cols} WHERE id=?`), it is now TF-SQL-DYNAMIC-NAMES (MED: check the names against
