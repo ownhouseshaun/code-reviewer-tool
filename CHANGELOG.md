@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5 (2026-11-27)
+- docs/roadmap.md is now the structured plan for Stages 1 to 5: every step numbered (e.g. 1.C.4), with its status
+  (done with version / to do / in progress / blocked with what it waits for) and when it counts as done. Every pull
+  request ticks its steps. A test fails if step IDs repeat, a done step has no version, or a blocked step does not
+  say what it waits for.
+- Project profile: "allow the AI review" now says it is locked until Stage 2 (1.A.8).
+
 ## 0.9.4 (2026-11-27)
 - docs/roadmap.md: the principles every change follows (no assumptions, no single check trusted alone, nothing left
   out, accuracy measured, strict by default, TForge IP never leaves unprotected, people decide until the tool has
