@@ -14,6 +14,9 @@
   only on localhost or HTTPS), a "?" button explaining how to create a read-only GitHub or Bitbucket token, and
   encrypted saved tokens for administrators (key outside the data folder).
 - Command version: Ctrl+C prints "Review stopped." instead of an error.
+- Accuracy benchmark: every TForge rule has a planted flaw (tests/fixtures/vulnerable_app) and a safe look-alike
+  (tests/fixtures/safe_app). Measured: 27 of 27 caught, 0 false alarms. The result ships with the tool, is shown in
+  every report, and a test fails if it is out of date or any rule misses or raises a false alarm.
 
 ## 0.8.5 (2026-11-26)
 - Fixed wording: "What they are" said "AI providers or models the profile has not approved" and "outside services

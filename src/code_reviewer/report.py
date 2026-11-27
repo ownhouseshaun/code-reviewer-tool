@@ -273,7 +273,8 @@ def coverage_markdown(review: Review) -> list[str]:
     cov = review.coverage or {}
     if not cov:
         return []
-    out = ["", "### Coverage: what was analysed", ""]
+    from .benchmark import summary_line
+    out = ["", "### Coverage: what was analysed", "", f"**{summary_line()}**", ""]
     if cov.get("languages"):
         out += ["| Language | Files | Checked by | Gap |", "|---|---|---|---|"]
         out += [f"| {r['language']} | {r['files']:,} | {', '.join(r['checked_by'])} | {r['gap'] or 'none'} |"

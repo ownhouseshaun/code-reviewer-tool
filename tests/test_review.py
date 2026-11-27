@@ -474,3 +474,15 @@ def test_languages_without_rules_are_named_as_gaps(tmp_path):
     go = next(r for r in cov["languages"] if r["language"] == "Go")
     assert "no code-pattern rules for Go" in go["gap"]
     assert "No code-pattern rules exist yet for Go" in (out / "review-summary.md").read_text()
+
+
+def test_accuracy_benchmark_is_current_and_perfect():
+    """Every TForge rule catches its planted flaw and stays silent on its safe twin. The shipped result must
+    match a fresh measurement, so the accuracy line in reports is never out of date."""
+    from code_reviewer import benchmark
+    fresh = benchmark.measure()
+    assert fresh["missed"] == [], f"rules that missed their planted flaw: {fresh['missed']}"
+    assert fresh["false_alarms"] == 0, f"false alarms on safe code: {fresh['false_alarm_details']}"
+    saved = benchmark.load()
+    assert saved and {k: saved[k] for k in ("rules", "caught", "false_alarms")} == \
+        {k: fresh[k] for k in ("rules", "caught", "false_alarms")}, "run: python -m code_reviewer.benchmark --write"
