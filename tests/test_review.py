@@ -438,3 +438,51 @@ def test_heartbeat_names_checks_still_running():
     finally:
         engine.default_scanners = orig
     assert any(l.startswith("  still running: slow-check") for l in lines)
+
+
+def test_issue_groups_only_say_not_approved_for_approval_findings():
+    """With empty approved lists nothing is 'not approved'; several providers is a data-sharing issue."""
+    from code_reviewer.models import Finding
+    fs = [Finding("DATA-MULTIPLE-AI-PROVIDERS", Severity.HIGH, "t", "a", None, "built-in", category="data-egress"),
+          Finding("PROFILE-UNAPPROVED-SERVICE", Severity.HIGH, "t", "a", None, "built-in", category="data-egress"),
+          Finding("PROFILE-AI-UNDECLARED", Severity.HIGH, "t", "a", None, "built-in", category="ai-provider")]
+    names = [n for _, n in report.groups(fs, Severity.HIGH)]
+    assert "data sent to outside services" in names
+    assert "outside services the profile has not approved" in names
+    assert "AI use the profile does not declare" in names
+
+
+def test_analysis_limits_are_coverage_notes_not_issues(tmp_path):
+    """Time limits depend on how busy the machine is; they must never change the counts."""
+    out = tmp_path / "out"
+    main([str(FIXTURE), "--out", str(out), "--no-ai"])
+    data = json.loads((out / "review.json").read_text())
+    assert not any(f["rule_id"] == "ANALYSIS-INCOMPLETE" for f in data["findings"])
+    cov = data["coverage"]
+    assert any(r["language"] == "Python" and "Python security (bandit)" in r["checked_by"] for r in cov["languages"])
+    assert any(r["language"] == "JavaScript" for r in cov["languages"])
+    tech = (out / "review-technical.md").read_text()
+    assert "### Coverage: what was analysed" in tech and "**Code reviewed:**" in tech
+    assert "**Code reviewed:**" in (out / "review-summary.md").read_text()
+
+
+def test_languages_without_rules_are_named_as_gaps(tmp_path):
+    (tmp_path / "main.go").write_text("package main\nfunc main() {}\n")
+    out = tmp_path / "out"
+    main([str(tmp_path), "--out", str(out), "--no-ai"])
+    cov = json.loads((out / "review.json").read_text())["coverage"]
+    go = next(r for r in cov["languages"] if r["language"] == "Go")
+    assert "no code-pattern rules for Go" in go["gap"]
+    assert "No code-pattern rules exist yet for Go" in (out / "review-summary.md").read_text()
+
+
+def test_accuracy_benchmark_is_current_and_perfect():
+    """Every TForge rule catches its planted flaw and stays silent on its safe twin. The shipped result must
+    match a fresh measurement, so the accuracy line in reports is never out of date."""
+    from code_reviewer import benchmark
+    fresh = benchmark.measure()
+    assert fresh["missed"] == [], f"rules that missed their planted flaw: {fresh['missed']}"
+    assert fresh["false_alarms"] == 0, f"false alarms on safe code: {fresh['false_alarm_details']}"
+    saved = benchmark.load()
+    assert saved and {k: saved[k] for k in ("rules", "caught", "false_alarms")} == \
+        {k: fresh[k] for k in ("rules", "caught", "false_alarms")}, "run: python -m code_reviewer.benchmark --write"

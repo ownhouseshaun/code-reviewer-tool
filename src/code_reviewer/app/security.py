@@ -138,13 +138,49 @@ PLACEHOLDER_TOKEN = re.compile(r"(?i)^(your[_-]?token|<.*>|token|changeme|xxx+|n
 class GitTokens:
     """Read-only access tokens for private repositories, one per host.
 
-    Installed app: kept in the OS key store, set on the Settings page. Web app: set by the administrator as
-    CODE_REVIEWER_GITHUB_TOKEN / CODE_REVIEWER_BITBUCKET_TOKEN in the server environment; never typed into or
-    stored by the web app, like the AI key."""
+    Installed app: kept in the OS key store, set on the Settings page.
+    Web app, in order of use: a token typed for one review (kept in memory for an hour, see held.py), a token an
+    administrator saved on the Settings page, then CODE_REVIEWER_GITHUB_TOKEN / CODE_REVIEWER_BITBUCKET_TOKEN in
+    the server environment. Saved tokens are encrypted with a key that is NOT in the data folder
+    (CODE_REVIEWER_SECRET_KEY, or the file named by CODE_REVIEWER_SECRET_KEY_FILE, by default the Docker secret
+    /run/secrets/code_reviewer_key). Without that key, saving is switched off, so a copy of the data folder alone
+    never reveals a token."""
 
-    def __init__(self, mode: str):
+    MIN_KEY = 32
+
+    def __init__(self, mode: str, data_dir: Path | None = None):
         self.mode = mode
+        self.path = Path(data_dir) / "git-tokens.enc" if data_dir else None
 
+    # --- the key for saved tokens (web app) ---------------------------------------------------------------
+    def _fernet(self):
+        raw = os.environ.get("CODE_REVIEWER_SECRET_KEY", "")
+        if not raw:
+            f = Path(os.environ.get("CODE_REVIEWER_SECRET_KEY_FILE", "/run/secrets/code_reviewer_key"))
+            try:
+                raw = f.read_text().strip()
+            except OSError:
+                raw = ""
+        if len(raw) < self.MIN_KEY or PLACEHOLDER_TOKEN.match(raw):
+            return None
+        import base64
+        import hashlib
+        from cryptography.fernet import Fernet
+        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"code-reviewer git tokens|" + raw.encode()).digest()))
+
+    def can_save(self) -> bool:
+        return self.mode == "desktop" or (self.path is not None and self._fernet() is not None)
+
+    def _saved(self) -> dict[str, str]:
+        f = self._fernet()
+        if not (self.path and f and self.path.exists()):
+            return {}
+        try:
+            return json.loads(f.decrypt(self.path.read_bytes()))
+        except Exception:   # wrong key (it was changed) or a damaged file: treat as nothing saved
+            return {}
+
+    # --- reading ------------------------------------------------------------------------------------------
     def get(self, host: str) -> str | None:
         raw = self._raw(host)
         return None if not raw or PLACEHOLDER_TOKEN.match(raw.strip()) else raw.strip()
@@ -154,25 +190,62 @@ class GitTokens:
         if not key:
             return None
         if self.mode == "web":
-            return os.environ.get(f"CODE_REVIEWER_{key}_TOKEN") or None
+            return self._saved().get(key) or os.environ.get(f"CODE_REVIEWER_{key}_TOKEN") or None
         try:
             import keyring
             return keyring.get_password(KEYRING_SERVICE, f"git-{key.lower()}")
         except Exception:
             return None
 
+    def source(self, host: str) -> str:
+        key = GIT_HOST_KEYS.get((host or "").lower(), "")
+        if self.mode == "web" and self._saved().get(key):
+            return "saved"
+        return "set" if self.get(host) else "none"
+
+    # --- saving -------------------------------------------------------------------------------------------
     def save(self, host: str, token: str) -> None:
         key = GIT_HOST_KEYS.get(host)
-        if self.mode == "desktop" and key and token:
+        token = token.strip()
+        if not key or not token:
+            return
+        if PLACEHOLDER_TOKEN.match(token):
+            raise ValueError("That looks like an example value, not a real token.")
+        if self.mode == "desktop":
             import keyring
-            keyring.set_password(KEYRING_SERVICE, f"git-{key.lower()}", token.strip())
+            keyring.set_password(KEYRING_SERVICE, f"git-{key.lower()}", token)
+            return
+        f = self._fernet()
+        if f is None:
+            raise ValueError("Saving tokens is switched off: the server has no secret key (CODE_REVIEWER_SECRET_KEY).")
+        saved = self._saved()
+        saved[key] = token
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_bytes(f.encrypt(json.dumps(saved).encode()))
+        os.chmod(tmp, 0o600)
+        tmp.replace(self.path)
+
+    def remove(self, host: str) -> None:
+        key = GIT_HOST_KEYS.get(host)
+        if self.mode == "desktop":
+            try:
+                import keyring
+                keyring.delete_password(KEYRING_SERVICE, f"git-{key.lower()}")
+            except Exception:
+                pass
+            return
+        f, saved = self._fernet(), self._saved()
+        if f and key in saved:
+            saved.pop(key)
+            self.path.write_bytes(f.encrypt(json.dumps(saved).encode()))
 
     def status(self) -> dict[str, str]:
-        """'set', 'none', or 'placeholder' (an example value such as YOUR_TOKEN was set instead of a real token)."""
+        """'saved', 'set', 'none', or 'placeholder' (an example value such as YOUR_TOKEN was set instead)."""
         out = {}
         for host in GIT_HOST_KEYS:
             raw = self._raw(host)
-            out[host] = "set" if self.get(host) else ("placeholder" if raw and raw.strip() else "none")
+            st = self.source(host)
+            out[host] = st if st != "none" else ("placeholder" if raw and raw.strip() else "none")
         return out
 
 

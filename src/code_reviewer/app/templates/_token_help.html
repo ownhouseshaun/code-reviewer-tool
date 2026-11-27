@@ -1,0 +1,26 @@
+<details class="info"><summary aria-label="How to get a read-only access token" title="How to get a read-only access token">?</summary>
+<div class="info-body">
+  <h3>How to get a read-only access token</h3>
+  <p><b>GitHub</b> (fine-grained token)</p>
+  <ol>
+    <li>Click your profile picture → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
+    <li>Give it a name (e.g. "Code Reviewer") and a short <b>expiration</b> (30–90 days).</li>
+    <li><b>Resource owner:</b> the organisation or account that owns the repository. Some organisations need an admin to approve the token.</li>
+    <li><b>Repository access:</b> choose <b>Only select repositories</b> and pick only the ones to review.</li>
+    <li><b>Permissions → Repository permissions → Contents: Read-only.</b> Leave everything else at "No access".</li>
+    <li>Click <b>Generate token</b> and copy it now: GitHub shows it only once.</li>
+  </ol>
+  <p><b>Bitbucket</b> (repository access token)</p>
+  <ol>
+    <li>Open the repository → <b>Repository settings</b> → <b>Security</b> → <b>Access tokens</b> → <b>Create Repository Access Token</b> (you need admin rights on the repository).</li>
+    <li>Give it a name and tick only <b>Repositories: Read</b>.</li>
+    <li>Click <b>Create</b> and copy the token now: Bitbucket shows it only once.</li>
+    <li>Don't use an app password: Bitbucket is phasing them out, and they reach every repository you can see.</li>
+  </ol>
+  <p><b>Keep it safe</b></p>
+  <ul>
+    <li>Paste it only into this field. Never put it in chat, email or a document.</li>
+    <li>A token typed here is kept in memory only (never on disk) for one hour so you can run the review again, then deleted.</li>
+    <li>Revoke it when the review work is finished, or let it expire.</li>
+  </ul>
+</div></details>

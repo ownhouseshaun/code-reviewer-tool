@@ -24,7 +24,8 @@ THREATS = {
     "transport": "Traffic could be intercepted and read or changed on its way.",
     "privacy": "Personal information could leak, which is a POPIA breach.",
     "data-egress": "Data could go to companies without the contracts POPIA requires.",
-    "ai-provider": "Prompts, which often contain personal information, could go to AI companies that are not approved.",
+    "ai-provider": "Prompts, which often contain personal information, could go to AI companies without a checked "
+                   "contract or approval.",
     "ai-risk": "The AI features could be manipulated into leaking data or doing things they shouldn't.",
     "ai-suggestion": "The AI review raised a possible issue that a person should confirm.",
     "dependencies": "Third-party code the project relies on has publicly known security holes.",
@@ -105,6 +106,7 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
 
     name = (profile.name if profile and profile.present and profile.name else review.target)
     out = [f"# Code review summary: {name}", "",
+           f"**Code reviewed:** {review.source or review.target}", "",
            f"Reviewed {review.started}" + (f", version {review.commit}. " if not review.commit.startswith("not available")
                                             else " (uploaded code, no version history). ")
            + (f"Project stage: **{profile.stage}**, {'internet-facing' if profile.internet_facing else 'internal'}."
@@ -267,6 +269,16 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
             "own logic) need a person or a penetration test."]
     out += [f"- {r.name} did not run ({r.detail}), so its area is not covered." for r in review.results
             if r.status != Status.RAN and r.name not in ("npm-audit",)]
+    from .benchmark import summary_line
+    out.append(f"- How accurate the code-pattern checks are: {summary_line()}")
+    cov = review.coverage or {}
+    gaps = [r for r in cov.get("languages", []) if r["gap"]]
+    if gaps:
+        out.append("- No code-pattern rules exist yet for " + ", ".join(f"{r['language']} ({r['files']} files)" for r in gaps)
+                   + ": only secrets and outside services were checked there.")
+    if cov.get("limits"):
+        out.append(f"- In {len(cov['limits'])} large or complex file(s) the deeper analysis stopped at its time limit "
+                   "(simpler checks still ran). They are listed in the technical report and do not change the counts.")
     if profile is not None:
         out += [f"- {p}" for p in profile.problems]
     out.append("")

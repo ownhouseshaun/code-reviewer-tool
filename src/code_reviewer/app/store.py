@@ -2,7 +2,8 @@
 
 Installed app: the user's data folder (e.g. %APPDATA%\\TForge\\code-reviewer on Windows, ~/Library/Application
 Support/code-reviewer on macOS, ~/.local/share/code-reviewer on Linux). Web app: a folder set by the admin.
-Only reports and profiles are kept. The reviewed code itself is deleted after each review.
+Only reports and profiles are kept. The reviewed code is kept encrypted for one hour so the review can be run
+again (see held.py), then deleted.
 """
 
 from __future__ import annotations
@@ -117,13 +118,14 @@ class Store:
             raise KeyError(rid)
         return self.root / "runs" / rid
 
-    def new_run(self, pid: str, source: str, started_by: str = "") -> str:
+    def new_run(self, pid: str, source: str, started_by: str = "", code_name: str = "", held: str = "") -> str:
         with _LOCK:
             rid = timefmt.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
             d = self._rdir(rid)
             d.mkdir()
             self._write_run(rid, {"id": rid, "project": pid, "source": source, "started": _now(),
-                                  "started_by": started_by, "state": "queued", "log": [], "outcome": None})
+                                  "started_by": started_by, "state": "queued", "log": [], "outcome": None,
+                                  "code_name": code_name, "held": held})
             return rid
 
     def _write_run(self, rid: str, data: dict) -> None:

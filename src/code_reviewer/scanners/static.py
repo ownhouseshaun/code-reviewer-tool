@@ -54,7 +54,7 @@ class SemgrepScanner(Scanner):
             with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
                 out = Path(tmp.name)
             cmd = [*tool_cmd("semgrep"), "scan", "--json", "--metrics", "off", "--disable-version-check",
-                   "--quiet", "--no-git-ignore", "--timeout", "60", "--output", str(out)]
+                   "--quiet", "--no-git-ignore", "--timeout", "120", "--output", str(out)]
             for c in self.configs:
                 cmd += ["--config", c]
             proc = run(cmd + targets[i:i + 400], root)
@@ -96,15 +96,10 @@ class SemgrepScanner(Scanner):
             path = (to.get("location") or {}).get("path", "")
             m = re.search(r"first: [\w.-]*\.([A-Z][\w-]+)", to.get("message", ""))
             incomplete.setdefault(path, set()).add(m.group(1) if m else "data-flow rules")
-        for path, rules in sorted(incomplete.items()):
-            findings.append(Finding(
-                rule_id="ANALYSIS-INCOMPLETE", severity=Severity.MED,
-                title="Code too complex for complete data-flow analysis; some checks may have missed issues here",
-                file=rel(root, path), line=None, tool="semgrep", evidence="rules affected: " + ", ".join(sorted(rules)),
-                why="The data-flow analysis ran out of its time limit in this file. Simpler pattern checks still ran, "
-                    "but issues that need the data-flow analysis may not have been found.",
-                fix="Split very large functions or files (it also makes them easier to review), then run again.",
-                category="quality"))
+        # A time limit depends on how busy the machine is, so it is a limit of this review, not an issue in the
+        # project: it goes in the coverage section and never changes the counts.
+        coverage = [f"{rel(root, path)}: data-flow analysis stopped at its time limit (rules: {', '.join(sorted(rules))}); "
+                    "simpler pattern checks still ran" for path, rules in sorted(incomplete.items())]
         detail = f"{scanned} files scanned" + (f"; {len(errors)} could not be parsed" if errors else "")
         if incomplete:
             detail += f"; data-flow analysis incomplete in {len(incomplete)} file(s)"
@@ -115,7 +110,7 @@ class SemgrepScanner(Scanner):
         uncovered = {l: n for l, n in counts.items() if l not in rule_languages()}
         if uncovered and self.extra_count == 0:
             detail += "; NO RULES YET for " + ", ".join(f"{l} ({n} files)" for l, n in sorted(uncovered.items()))
-        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+        return ScannerResult(self.name, self.covers, Status.RAN, detail, findings, coverage=coverage)
 
 
 class BanditScanner(Scanner):

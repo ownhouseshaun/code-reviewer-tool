@@ -97,10 +97,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Cannot write the reports to {out.resolve()}: {exc.strerror}. Choose another folder with --out, "
                   "or (in Docker) run the container as your own user: --user \"$(id -u):$(id -g)\".", file=sys.stderr)
             return 2
-        outcome = run_review(root, label, Path(a.out), prof,
-                             fail_at=Severity[a.fail_at] if a.fail_at else None, ai=not a.no_ai,
-                             ai_dry_run=a.ai_dry_run, extra_semgrep=a.semgrep_config, policies=Path(a.policies),
-                             progress=say, extra_notes=notes, heartbeat=120)
+        source = Path(a.target).name if a.target.lower().endswith(".zip") else a.target if is_url else str(root)
+        try:
+            outcome = run_review(root, label, Path(a.out), prof,
+                                 fail_at=Severity[a.fail_at] if a.fail_at else None, ai=not a.no_ai,
+                                 ai_dry_run=a.ai_dry_run, extra_semgrep=a.semgrep_config, policies=Path(a.policies),
+                                 progress=say, extra_notes=notes, heartbeat=120, source=source)
+        except KeyboardInterrupt:
+            print("\nReview stopped. No reports were written.", flush=True)
+            import os
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)   # unpacked code never stays behind
+            os._exit(130)
 
     c = outcome.counts
     print(f"code-reviewer: {outcome.verdict['title'].upper()}  "

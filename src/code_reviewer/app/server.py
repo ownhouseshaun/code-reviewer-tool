@@ -24,6 +24,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .. import __version__, profile as profile_mod, timefmt
 from . import intake
+from .held import HOLD_SECONDS, Held, code_name
 from .jobs import Job, Worker, validate_profile_text
 from .security import AISettings, Audit, GitTokens, LoginLimiter, Sessions, Users, csrf_ok, load_or_create_secret
 from .store import Store
@@ -74,8 +75,9 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(data_dir)
     ai = AISettings(data_dir / "ai-settings.json", mode)
-    git_tokens = GitTokens(mode)
-    worker = Worker(store, ai.for_engine, git_tokens.get)
+    git_tokens = GitTokens(mode, data_dir)
+    held = Held(data_dir)
+    worker = Worker(store, ai.for_engine, git_tokens.get, held)
     users = Users(data_dir / "users.json")
     audit = Audit(data_dir / "audit.log")
     limiter = LoginLimiter()
@@ -94,6 +96,12 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
 
     def ip(request: Request) -> str:
         return request.client.host if request.client else "?"
+
+    def token_safe(request: Request) -> bool:
+        """A token may only be typed in over a connection nobody else can read: this PC, or HTTPS."""
+        host = (request.url.hostname or "").lower()
+        return mode == "desktop" or host in ("localhost", "127.0.0.1", "::1") or request.url.scheme == "https" \
+            or secure_cookies
 
     def page(name: str, request: Request, **ctx) -> HTMLResponse:
         user = current(request)
@@ -202,7 +210,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             answers = profile_mod.to_answers(profile_mod.Profile())
         return page("project.html", request, project=proj, profile_text=text, runs=store.runs(proj["id"]),
                     problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
-                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status())
+                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status(), token_safe=token_safe(request),
+                    kept=held.for_project(proj["id"]), hold_minutes=HOLD_SECONDS // 60)
 
     @app.post("/projects/{pid}/profile")
     def save_profile(request: Request, pid: str, profile_text: str = Form(...), csrf: str = Form(...)):
@@ -240,41 +249,78 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     @app.post("/projects/{pid}/review")
     async def start_review(request: Request, pid: str, csrf: str = Form(...), source: str = Form(...),
                            upload: UploadFile | None = File(None), folder: str = Form(""),
-                           repo_url: str = Form(""), repo_ref: str = Form(""), use_ai: str = Form("")):
+                           repo_url: str = Form(""), repo_ref: str = Form(""), use_ai: str = Form(""),
+                           access_token: str = Form("")):
         user = need_csrf(request, csrf)
-        store.project(pid)
+        proj = store.project(pid)
+        token = access_token.strip() or None
+        if token and not token_safe(request):
+            raise HTTPException(400, "Tokens can only be entered over HTTPS or on this computer (localhost).")
         if source == "zip":
             if not upload or not upload.filename:
                 raise HTTPException(400, "Choose a zip file.")
             fd, tmp = tempfile.mkstemp(prefix="cr-upload-", suffix=".zip")
             size = 0
-            with os.fdopen(fd, "wb") as out:
-                while chunk := await upload.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_UPLOAD:
-                        out.close()
-                        os.unlink(tmp)
-                        raise HTTPException(413, "Upload too large.")
-                    out.write(chunk)
-            job_kind, value, label = "zip", tmp, upload.filename
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    while chunk := await upload.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > MAX_UPLOAD:
+                            raise HTTPException(413, "Upload too large.")
+                        out.write(chunk)
+                hid = held.keep(pid, "zip", upload.filename, zip_path=Path(tmp))
+            finally:
+                os.unlink(tmp)       # only the encrypted copy is kept, for an hour
         elif source == "git":
             try:
                 value = intake.check_git_url(repo_url)
             except intake.IntakeError as exc:
                 raise HTTPException(400, str(exc))
-            job_kind, label = "git", value
+            ref = repo_ref.strip() or None
+            hid = held.keep(pid, "git", value + (f" (branch {ref})" if ref else ""), value=value, ref=ref, token=token)
         elif source == "folder" and mode == "desktop":
             try:
                 value = str(intake.check_folder(folder))
             except intake.IntakeError as exc:
                 raise HTTPException(400, str(exc))
-            job_kind, label = "folder", value
+            hid = held.keep(pid, "folder", value, value=value)
         else:
             raise HTTPException(400, "Choose where the code comes from.")
-        rid = store.new_run(pid, label, user["u"])
-        worker.submit(Job(rid, pid, job_kind, value, repo_ref.strip() or None, ai=bool(use_ai)))
-        audit.log(user["u"], "review-started", f"{pid} {rid} {job_kind}", ip(request))
+        meta = held.get(hid)
+        # Code that doesn't look like what this project reviewed before (e.g. ATLAS uploaded into Code Reviewer)
+        # waits for the user to confirm, so a report never carries the wrong project's name by accident.
+        before = {r.get("code_name") for r in store.runs(pid, limit=200) if r.get("code_name")}
+        if before and meta["code_name"] and meta["code_name"] not in before:
+            audit.log(user["u"], "review-mismatch-warning", f"{pid} {meta['code_name']}", ip(request))
+            return page("confirm_code.html", request, project=proj, kept=meta, before=sorted(before),
+                        use_ai=bool(use_ai))
+        return start_from_held(request, user, pid, hid, bool(use_ai))
+
+    def start_from_held(request: Request, user: dict, pid: str, hid: str, use_ai: bool):
+        meta = held.get(hid)
+        if not meta or meta["pid"] != pid:
+            raise HTTPException(410, "The kept code has been deleted (it is kept for one hour). Upload it again.")
+        rid = store.new_run(pid, meta["label"], user["u"], code_name=meta["code_name"], held=hid)
+        worker.submit(Job(rid, pid, "held", hid, ai=use_ai, label=meta["label"]))
+        audit.log(user["u"], "review-started", f"{pid} {rid} {meta['kind']}", ip(request))
         return RedirectResponse(f"/runs/{rid}", status_code=303)
+
+    @app.post("/held/{hid}/start")
+    def start_held(request: Request, hid: str, csrf: str = Form(...), use_ai: str = Form("")):
+        """Run again from the kept code, or go ahead after the 'this looks like different code' warning."""
+        user = need_csrf(request, csrf)
+        meta = held.get(hid)
+        if not meta:
+            raise HTTPException(410, "The kept code has been deleted (it is kept for one hour). Upload it again.")
+        return start_from_held(request, user, meta["pid"], hid, bool(use_ai))
+
+    @app.post("/held/{hid}/delete")
+    def delete_held(request: Request, hid: str, csrf: str = Form(...)):
+        user = need_csrf(request, csrf)
+        meta = held.get(hid)
+        held.delete(hid)
+        audit.log(user["u"], "kept-code-deleted", hid, ip(request))
+        return RedirectResponse(f"/projects/{meta['pid']}" if meta else "/", status_code=303)
 
     # --- reviews ----------------------------------------------------------------------------------------
     @app.get("/runs/{rid}", response_class=HTMLResponse)
@@ -284,7 +330,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         except KeyError:
             raise HTTPException(404, "No such review.")
         files = {k: (store.report_dir(rid) / f).exists() for k, (f, _) in REPORT_FILES.items()}
-        return page("run.html", request, run=run, project=store.project(run["project"]), files=files)
+        return page("run.html", request, run=run, project=store.project(run["project"]), files=files,
+                    kept=held.get(run.get("held", "")))
 
     @app.get("/runs/{rid}/status")
     def run_status(rid: str):
@@ -370,11 +417,14 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     # --- settings ---------------------------------------------------------------------------------------
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, saved: int = 0):
-        return page("settings.html", request, ai=ai.get(), saved=saved, tokens=git_tokens.status())
+        return page("settings.html", request, ai=ai.get(), saved=saved, tokens=git_tokens.status(),
+                    can_save_tokens=git_tokens.can_save(), token_safe=token_safe(request),
+                    error=request.query_params.get("error", ""))
 
     @app.post("/settings")
     def save_settings(request: Request, csrf: str = Form(...), base_url: str = Form(""), model: str = Form(""),
-                      key: str = Form(""), github_token: str = Form(""), bitbucket_token: str = Form("")):
+                      key: str = Form(""), github_token: str = Form(""), bitbucket_token: str = Form(""),
+                      remove_github: str = Form(""), remove_bitbucket: str = Form("")):
         user = need_csrf(request, csrf)
         if mode == "web" and not user.get("a"):
             raise HTTPException(403, "Only an administrator can change settings.")
@@ -382,9 +432,18 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
                                                   "http://llm-gateway")):
             raise HTTPException(400, "The gateway address must use https (or be a local/ATLAS gateway).")
         ai.save(base_url, model, key or None)
-        for host, tok in (("github.com", github_token), ("bitbucket.org", bitbucket_token)):
-            if tok.strip():
-                git_tokens.save(host, tok)
+        if (github_token.strip() or bitbucket_token.strip()) and not token_safe(request):
+            raise HTTPException(400, "Tokens can only be entered over HTTPS or on this computer (localhost).")
+        for host, tok, rm in (("github.com", github_token, remove_github), ("bitbucket.org", bitbucket_token, remove_bitbucket)):
+            if rm:
+                git_tokens.remove(host)
+                audit.log(user["u"], "repo-token-removed", host, ip(request))
+            elif tok.strip():
+                try:
+                    git_tokens.save(host, tok)
+                except ValueError as exc:
+                    from urllib.parse import quote
+                    return RedirectResponse("/settings?error=" + quote(str(exc)), status_code=303)
                 audit.log(user["u"], "repo-token-saved", host, ip(request))
         audit.log(user["u"], "settings-saved", f"base_url={'set' if base_url else 'none'} key={'changed' if key else 'kept'}",
                   ip(request))

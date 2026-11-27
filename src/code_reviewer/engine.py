@@ -68,7 +68,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
                fail_at: Severity | None = None, ai: bool = True, ai_dry_run: bool = False,
                extra_semgrep: list[str] | None = None, policies: Path = DEFAULT_POLICIES,
                progress: Callable[[str], None] = lambda _m: None, ai_settings: dict | None = None,
-               extra_notes: list[str] | None = None, heartbeat: int = 0) -> Outcome:
+               extra_notes: list[str] | None = None, heartbeat: int = 0, source: str = "") -> Outcome:
     """Run every check on the code in `root` and write both outputs to `out`."""
     prof = prof if prof is not None else profile.load(root)
     fail_at = fail_at or policy.gate_for(prof)
@@ -79,6 +79,7 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
     progress(f"Reviewing {label} ({'profile: ' + prof.stage + ' project' if prof.present else 'no profile: default checks'})")
     review, notes = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
     notes += extra_notes or []
+    review.source = source or label
 
     ai_status = "off"
     if ai_dry_run or (prof.ai_review_allowed and ai):
@@ -153,11 +154,15 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
     progress(f"Running {len(scanners)} checks")
     if heartbeat:
         threading.Thread(target=beat, daemon=True).start()
+    pool = ThreadPoolExecutor(max_workers=4)
     try:
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(one, scanners))
+        results = list(pool.map(one, scanners))
+    except KeyboardInterrupt:
+        pool.shutdown(wait=False, cancel_futures=True)   # stop at once; the caller says "Review stopped."
+        raise
     finally:
         done.set()
+    pool.shutdown()
     # Trivy and the built-in check both report root containers; keep Trivy's (it names the exact rule).
     trivy_root = {f.file for r in results if r.name == "trivy" for f in r.findings if f.rule_id == "TRIVY-DS-0002"}
     for r in results:
@@ -209,8 +214,48 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
     _add_context(root, [f for r in results for f in r.findings] + [f for f, _ in kept])
     review = Review(target=label, commit=_commit(root),
                     started=timefmt.stamp(),
-                    results=results, accepted=kept, profile_effects=effects)
+                    results=results, accepted=kept, profile_effects=effects,
+                    coverage=_coverage(root, results, excluded))
     return review, notes
+
+
+# Which checks read which kind of file. "secrets", "data-flows" and "project-hygiene" read every file.
+LANGUAGES = {".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+             ".ts": "TypeScript", ".tsx": "TypeScript", ".go": "Go", ".java": "Java", ".kt": "Kotlin", ".cs": "C#",
+             ".rb": "Ruby", ".php": "PHP", ".rs": "Rust", ".swift": "Swift", ".c": "C", ".cpp": "C++", ".sh": "Shell",
+             ".sql": "SQL", ".html": "HTML", ".vue": "Vue", ".svelte": "Svelte"}
+
+
+def _coverage(root: Path, results: list[ScannerResult], excluded: list[str]) -> dict:
+    """What was analysed, by what, and what was left out, so 'RAN' never implies coverage that isn't there."""
+    from .scanners.base import EXCLUDED_DIRS, iter_files
+    from .scanners.static import rule_languages
+    ran = {r.name for r in results if r.status == Status.RAN}
+    rule_langs = {l.lower() for l in rule_languages()}
+    counts: dict[str, int] = {}
+    for p in iter_files(root):
+        lang = LANGUAGES.get(p.suffix.lower())
+        if lang:
+            counts[lang] = counts.get(lang, 0) + 1
+    rows = []
+    for lang, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        by = ["secrets", "data-flows"]
+        if "semgrep" in ran and lang.lower() in rule_langs:
+            by.append("code-pattern rules (semgrep)")
+        if lang == "Python" and "bandit" in ran:
+            by.append("Python security (bandit)")
+        gap = "" if any("semgrep" in b for b in by) or lang in ("HTML", "SQL", "Shell") else \
+            f"no code-pattern rules for {lang} yet: only secrets and outside services were checked"
+        rows.append({"language": lang, "files": n, "checked_by": by, "gap": gap})
+    present: set[str] = set()
+    for _dirpath, dirnames, _files in os.walk(root):   # one walk; never descends into the skipped folders
+        present |= {d for d in dirnames if d in EXCLUDED_DIRS and d != "review-output"}
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
+    present = sorted(present)
+    left_out = [f"{d}/ (dependencies or build output, never reviewed)" for d in present]
+    left_out += [f"{e} (left out by the project's settings)" for e in excluded]
+    limits = [c for r in results for c in r.coverage]
+    return {"languages": rows, "left_out": left_out, "limits": limits}
 
 
 def _scrub(findings: list[Finding]) -> None:

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Check the project · Code Reviewer{% endblock %}
+{% block body %}
+<p><a href="/projects/{{ project.id }}">&larr; {{ project.name }}</a></p>
+<h1>Is this the right project?</h1>
+<div class="banner warn">This code doesn't look like the code reviewed in <b>{{ project.name }}</b> before.
+  <div class="banner-line">Now: <b>{{ kept.label }}</b>. Before: {{ before|join(', ') }}.</div></div>
+<div class="card">
+  <p>The review and both reports will carry the name <b>{{ project.name }}</b> and use its profile (approved
+  services, data, strictness). If this code belongs to another project, review it there instead, so the results
+  don't look like they belong to {{ project.name }}.</p>
+  <div class="kept">
+    <form method="post" action="/held/{{ kept.id }}/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if use_ai %}<input type="hidden" name="use_ai" value="1">{% endif %}
+      <button type="submit">Yes, review it in {{ project.name }}</button></form>
+    <form method="post" action="/held/{{ kept.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">No, cancel and delete the upload</button></form>
+    <a class="btn" href="/">Choose another project</a>
+  </div>
+  <p class="muted">If you choose another project, upload the code there. This upload is deleted automatically at
+  {{ kept.expires_local }}.</p>
+</div>
+{% endblock %}
