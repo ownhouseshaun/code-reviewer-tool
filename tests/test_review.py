@@ -509,9 +509,10 @@ def test_accuracy_benchmark_is_current_and_perfect():
         {k: fresh[k] for k in ("rules", "caught", "false_alarms")}, "run: python -m code_reviewer.benchmark --write"
 
 
-def test_sql_with_parameterised_values_and_built_names_is_medium_not_critical(tmp_path):
+def test_sql_with_parameterised_values_and_built_names_is_high_until_checked(tmp_path):
     """Seen in a real review: only column names were built in, every value was a parameter. That is a 'check the
-    names against a list' issue (MED), not an injection (BLOCKER). Values built into the text stay BLOCKER."""
+    names against a list' issue. The review cannot prove no caller passes a name from a request, so it is HIGH
+    (never 'safe' on an assumption). Values built into the text stay BLOCKER."""
     (tmp_path / "db.py").write_text(
         "def f(c, fields, rid, name):\n"
         "    cols = ', '.join(f'{k}=?' for k in fields)\n"
@@ -521,7 +522,7 @@ def test_sql_with_parameterised_values_and_built_names_is_medium_not_critical(tm
     main([str(tmp_path), "--out", str(out), "--no-ai"])
     found = {(f["rule_id"], f["line"], f["severity"]) for f in json.loads((out / "review.json").read_text())["findings"]
              if f["rule_id"].startswith("TF-SQL")}
-    assert ("TF-SQL-DYNAMIC-NAMES", 3, "MED") in found and ("TF-SQL-STRING-BUILD", 4, "BLOCKER") in found
+    assert ("TF-SQL-DYNAMIC-NAMES", 3, "HIGH") in found and ("TF-SQL-STRING-BUILD", 4, "BLOCKER") in found
     assert not any(r == "TF-SQL-STRING-BUILD" and line == 3 for r, line, _ in found)
 
 

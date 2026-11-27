@@ -82,7 +82,9 @@ def test_new_projects_are_stricter(tmp_path, monkeypatch):
     code = main([str(tmp_path), "--out", str(tmp_path / "out"), "--no-ai"])
     assert code == 1  # a MED finding fails a new project
     _project(tmp_path, profile.render(_answers(stage="existing")))
-    assert main([str(tmp_path), "--out", str(tmp_path / "out2"), "--no-ai"]) == 0
+    assert main([str(tmp_path), "--out", str(tmp_path / "out2"), "--no-ai"]) == 1   # strict is the default
+    _project(tmp_path, profile.render(_answers(stage="existing", gate="standard")))
+    assert main([str(tmp_path), "--out", str(tmp_path / "out3"), "--no-ai"]) == 0   # only by the owner's choice
 
 
 def test_blockers_can_never_be_parked(tmp_path):
@@ -178,8 +180,10 @@ def test_strict_profile_fails_at_med(tmp_path):
     from code_reviewer import policy
     _project(tmp_path, profile.render(_answers(gate="strict")), {})
     assert policy.gate_for(profile.load(tmp_path)) == Severity.MED
-    _project(tmp_path / "s", profile.render(_answers()), {})
-    assert policy.gate_for(profile.load(tmp_path / "s")) == Severity.HIGH
+    _project(tmp_path / "d", profile.render(_answers()), {})
+    assert policy.gate_for(profile.load(tmp_path / "d")) == Severity.MED       # strict is the default
+    _project(tmp_path / "s", profile.render(_answers(gate="standard")), {})
+    assert policy.gate_for(profile.load(tmp_path / "s")) == Severity.HIGH      # only when the owner chooses it
 
 
 def test_summary_is_plain_and_complete(tmp_path):

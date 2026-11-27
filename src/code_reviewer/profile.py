@@ -58,7 +58,7 @@ sensitive_routes: {routes}            # extra routes that must require login, e.
 notes: {notes}                       # anything a reviewer should know; also given to the AI review as context
 
 review:
-  strictness: {gate}             # standard = fail at HIGH; strict = fail at MED too (new projects are always strict)
+  strictness: {gate}             # strict (default) = fail at MED; standard = fail at HIGH, only by the owner's choice
   test_code: {test_code}         # relaxed = issues only in test code are noted at LOW; strict = full severity
   skip_paths: {skip}             # folders left out of the review, e.g. [vendor, docs/generated]; listed in the report
 """
@@ -81,7 +81,7 @@ QUESTIONS = [
     ("models", "Approved AI models (comma list)", ""),
     ("ai_review", "Allow redacted code to be sent to Claude for the AI review? [y/n]", "y"),
     ("services", "Approved outside services (comma list, can be empty)", ""),
-    ("gate", "How strict? standard = fail at HIGH, strict = fail at MED too [standard/strict]", "standard"),
+    ("gate", "How strict? strict = fail at MED (recommended), standard = fail at HIGH [strict/standard]", "strict"),
     ("test_code", "Issues only in test code: relaxed (noted at LOW) or strict (full severity)? [relaxed/strict]", "relaxed"),
     ("skip", "Folders to leave out of the review (comma list, can be empty)", ""),
 ]
@@ -102,7 +102,7 @@ class Profile:
     sensitive_routes: list[str] = field(default_factory=list)
     notes: str = ""
     description: str = ""
-    strictness: str = "standard"   # standard | strict
+    strictness: str = "strict"     # strict (default: fail at MED) | standard (owner's choice: fail at HIGH)
     test_code: str = "relaxed"     # relaxed | strict
     skip_paths: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -192,7 +192,7 @@ def load(root: Path) -> Profile:
     p.notes = str(raw.get("notes") or "")
     p.description = str(proj.get("description") or "")
     rv = raw.get("review") or {}
-    p.strictness = str(rv.get("strictness", "standard")).lower()
+    p.strictness = str(rv.get("strictness", "strict")).lower()
     p.test_code = str(rv.get("test_code", "relaxed")).lower()
     p.skip_paths = [x.strip().strip("/") for x in _as_list(rv.get("skip_paths")) if x.strip().strip("/")]
     if p.strictness not in ("standard", "strict"):
@@ -229,9 +229,9 @@ def render(answers: dict[str, str]) -> str:
     a = dict(answers)
     for k in ("personal", "special", "children", "financial", "cards", "uses_ai", "ai_review"):
         a[k] = _yn(a.get(k, "n"))
-    a.setdefault("gate", "standard")
+    a.setdefault("gate", "strict")
     a.setdefault("test_code", "relaxed")
-    a["gate"] = a["gate"].strip().lower() if a["gate"].strip().lower() in ("standard", "strict") else "standard"
+    a["gate"] = a["gate"].strip().lower() if a["gate"].strip().lower() in ("standard", "strict") else "strict"
     a["test_code"] = a["test_code"].strip().lower() if a["test_code"].strip().lower() in ("relaxed", "strict") else "relaxed"
     for k in ("users", "regions", "providers", "models", "services", "routes", "skip"):
         a[k] = _ylist(a.get(k, ""))
