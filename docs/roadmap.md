@@ -26,6 +26,10 @@ We take the time to do this properly: no deadline justifies a shortcut, a guess,
 5. **Strict by default.** The gate fails at MED unless the project owner deliberately chooses otherwise.
 6. **Our IP never leaves unprotected.** No raw code, secret or personal information is sent to any outside service.
 7. **People decide until the tool has earned trust.** The tool prepares the evidence; named seniors sign off.
+8. **A stage is finished only when it is completely finished.** Work never moves to the next stage until every step
+   of the current one is done, tested and properly reviewed, and its exit gate is met and signed off. No step is
+   skipped, deferred into the next stage or ticked as "good enough". A step that turns out to be impossible is
+   brought to the product owner, never quietly dropped.
 
 ## The stages at a glance
 
@@ -36,7 +40,8 @@ We take the time to do this properly: no deadline justifies a shortcut, a guess,
 | 3–4 | The tool is trusted to do the final review; people spot-check. | Not started |
 | 5 | AI proposes fixes for what the tool finds, only with complete trust. | Not started |
 
-The product owner decides when a stage is complete, using its exit gate.
+The product owner decides when a stage is complete, using its exit gate. **No work on a stage begins until the
+previous stage is complete: every step `[x]`, tested, reviewed, and the exit gate signed off (principle 8).**
 
 ---
 
