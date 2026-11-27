@@ -82,7 +82,12 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
     review.source = source or label
 
     ai_status = "off"
-    if ai_dry_run or (prof.ai_review_allowed and ai):
+    # Stage 1 (docs/roadmap.md): nothing is sent to an AI model until Stage 2's IP masking is built and proven.
+    # A dry run (writes what WOULD be sent, sends nothing) stays available for testing the masking.
+    if prof.ai_review_allowed and ai and not ai_dry_run and os.environ.get("CODE_REVIEWER_STAGE2_AI") != "enabled":
+        ai_status = "off: locked until Stage 2 (masking of TForge code must be built and proven first)"
+        progress("AI review not run: locked until Stage 2 (nothing is sent to an AI model in Stage 1)")
+    elif ai_dry_run or (prof.ai_review_allowed and ai):
         from .ai.review import AIReviewer
         context = "; ".join(x for x in (prof.description, prof.notes) if x) if prof.present else ""
         reviewer = AIReviewer(**(ai_settings or {}), context=context)
