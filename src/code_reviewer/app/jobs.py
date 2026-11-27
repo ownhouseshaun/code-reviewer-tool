@@ -23,10 +23,11 @@ from .store import Store
 class Job:
     rid: str
     pid: str
-    kind: str            # zip | folder | git
-    value: str           # zip path on disk, folder path or URL
+    kind: str            # held (code kept by held.py) | zip | folder | git
+    value: str           # held id, zip path on disk, folder path or URL
     ref: str | None = None
     ai: bool = True
+    label: str = ""      # what the user gave: zip file name, repository link or folder
 
 
 def profile_from_text(text: str) -> profile_mod.Profile:
@@ -48,8 +49,8 @@ def validate_profile_text(text: str) -> list[str]:
 
 class Worker:
     def __init__(self, store: Store, ai_settings: Callable[[], dict | None],
-                 git_token: Callable[[str], str | None] = lambda _host: None):
-        self.store, self.ai_settings, self.git_token = store, ai_settings, git_token
+                 git_token: Callable[[str], str | None] = lambda _host: None, held=None):
+        self.store, self.ai_settings, self.git_token, self.held = store, ai_settings, git_token, held
         self.q: queue.Queue[Job] = queue.Queue()
         threading.Thread(target=self._loop, daemon=True, name="review-worker").start()
 
@@ -75,28 +76,37 @@ class Worker:
         try:
             try:
                 skipped: list[str] = []
-                if job.kind == "zip":
+                kind, value, ref, typed_token = job.kind, job.value, job.ref, None
+                if kind == "held":
+                    meta = self.held.get(job.value) if self.held else None
+                    if not meta:
+                        raise intake.IntakeError("The kept code has been deleted (it is kept for one hour). "
+                                                 "Upload it or give the repository link again.")
+                    kind, ref, typed_token = meta["kind"], meta["ref"], self.held.token(job.value)
+                    value = str(self.held.open_zip(job.value, work / "code.zip")) if kind == "zip" else meta["value"]
+                if kind == "zip":
                     log("Unpacking the zip safely")
-                    root = intake.extract_zip(Path(job.value), work / "src", skipped)
+                    root = intake.extract_zip(Path(value), work / "src", skipped)
                     if skipped:
                         log(f"Skipped {len(skipped)} link(s) in the zip (links are never followed): "
                             + ", ".join(skipped[:5]) + (" ..." if len(skipped) > 5 else ""))
-                elif job.kind == "git":
+                elif kind == "git":
                     from urllib.parse import urlparse
-                    token = self.git_token((urlparse(job.value).hostname or "").lower())
-                    log("Fetching the repository" + (" (using the stored access token)" if token else ""))
-                    root = intake.clone_repo(job.value, job.ref, work / "src", token)
+                    token = typed_token or self.git_token((urlparse(value).hostname or "").lower())
+                    log("Fetching the repository" + (" (using the token given for this review)" if typed_token
+                                                     else " (using the saved access token)" if token else ""))
+                    root = intake.clone_repo(value, ref, work / "src", token)
                 else:
-                    root = intake.check_folder(job.value)
+                    root = intake.check_folder(value)
             except intake.IntakeError as exc:
                 self.store.update_run(job.rid, state="error", error=str(exc), log_line=str(exc))
                 return
             prof = profile_from_text(self.store.profile_text(job.pid))
             name = self.store.project(job.pid)["name"]
-            notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped] if job.kind == "zip" else []
+            notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped]
             outcome = run_review(root, name, self.store.report_dir(job.rid), prof, ai=job.ai,
                                  ai_settings=self.ai_settings(), progress=log, extra_notes=notes,
-                                 heartbeat=120)
+                                 heartbeat=120, source=job.label or job.value)
             self.store.touch(job.pid)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,
@@ -105,4 +115,4 @@ class Worker:
         finally:
             if job.kind == "zip":
                 Path(job.value).unlink(missing_ok=True)
-            shutil.rmtree(work, ignore_errors=True)  # the reviewed code never stays on disk
+            shutil.rmtree(work, ignore_errors=True)  # unpacked code never stays; only the encrypted copy, for an hour

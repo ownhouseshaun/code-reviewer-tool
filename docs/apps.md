@@ -49,7 +49,16 @@ code-reviewer-web serve --host 0.0.0.0 --port 8600 --data /srv/code-reviewer
 
 Put it behind HTTPS (e.g. nginx with the internal CA) and add `--https` so cookies are marked Secure.
 The AI key is set as `CODE_REVIEWER_AI_KEY` in the server's environment, never in the app.
-Private repositories: set a read-only token as `CODE_REVIEWER_GITHUB_TOKEN` or `CODE_REVIEWER_BITBUCKET_TOKEN`
-(Docker: `-e CODE_REVIEWER_GITHUB_TOKEN=...` on `docker run`). The installed app keeps tokens in the OS key store,
-set on its Settings page. Times are shown in South African time; set `CODE_REVIEWER_TZ` to change it.
+Private repositories, three ways (used in this order):
+1. Type a read-only token in "Review the code" for one review (the "?" button explains how to create one). It is
+   kept in memory only, never on disk, for one hour so the review can be run again, then deleted. Only accepted on
+   localhost or HTTPS.
+2. An administrator saves one in Settings. Saved tokens are encrypted with a key kept outside the data folder:
+   start the container with `-e CODE_REVIEWER_SECRET_KEY=<long random value>` (or a Docker secret named
+   `code_reviewer_key`). Without that key, saving is switched off.
+3. `CODE_REVIEWER_GITHUB_TOKEN` / `CODE_REVIEWER_BITBUCKET_TOKEN` in the server's environment.
+The installed app keeps tokens in the OS key store, set on its Settings page.
+
+Running a review again: the uploaded code is kept encrypted for one hour (key in memory only, so a restart makes it
+unreadable and it is wiped), with "Run the review again" and "Delete it now" buttons. Then it is deleted automatically. Times are shown in South African time; set `CODE_REVIEWER_TZ` to change it.
 Docker: see the comments in the `Dockerfile`.

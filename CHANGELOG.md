@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0 (2026-11-27): improvement plan, Phase 1 (part 1)
+- The same code gives the same counts: when the deeper analysis stops at its time limit in a large file (this
+  depends on how busy the machine is), it is listed in a new Coverage section instead of counted as a medium issue.
+- New Coverage section in the technical report (and in the summary's "could not do"): each language, how many files,
+  which checks analysed it, languages with no code-pattern rules yet, analysis limits and what was left out.
+- Both reports name the code reviewed (zip, repository and branch, or folder).
+- Wrong-project warning: code that doesn't look like what the project reviewed before (e.g. ATLAS uploaded into Code
+  Reviewer) waits for confirmation before it is reviewed under that project's name.
+- Run a review again without uploading again: the code is kept encrypted for one hour (key in memory only), then
+  deleted automatically; "Delete it now" deletes it sooner.
+- Private repositories from "Review the code": a token field for one review (kept in memory only, for the same hour;
+  only on localhost or HTTPS), a "?" button explaining how to create a read-only GitHub or Bitbucket token, and
+  encrypted saved tokens for administrators (key outside the data folder).
+- Command version: Ctrl+C prints "Review stopped." instead of an error.
+
 ## 0.8.5 (2026-11-26)
 - Fixed wording: "What they are" said "AI providers or models the profile has not approved" and "outside services
   the profile has not approved" for every AI or data-sharing finding, even when the approved lists were empty and

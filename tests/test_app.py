@@ -365,3 +365,151 @@ def test_windows_zips_keep_their_folders(tmp_path):
     assert not any("\\" in q.name for q in (tmp_path / "out").rglob("*"))
     with pytest.raises(intake.IntakeError):        # traversal written with backslashes is still refused
         intake.extract_zip(_evil_zip(tmp_path, "..\\escape.txt"), tmp_path / "out2")
+
+
+# --- 0.9.0: kept code, re-runs, private repository tokens, wrong-project warning ---------------------------
+
+def _project(c, name):
+    csrf = _csrf(c.get("/").text)
+    r = c.post("/projects", data={"name": name, "csrf": csrf}, follow_redirects=False)
+    return r.headers["location"].split("/")[2].split("?")[0]
+
+
+def test_code_is_kept_encrypted_for_an_hour_and_can_be_run_again(web, tmp_path):
+    app, c = web
+    _login(c)
+    pid = _project(c, "Demo App")
+    page = c.get(f"/projects/{pid}").text
+    raw = _zip_of(FIXTURE)
+    r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "zip"},
+               files={"upload": ("demo.zip", raw, "application/zip")}, follow_redirects=False)
+    rid = r.headers["location"].split("/")[2]
+    _wait(app)
+    held_dirs = list((tmp_path / "held").iterdir())
+    assert len(held_dirs) == 1
+    enc = (held_dirs[0] / "code.enc").read_bytes()
+    assert b"app.py" not in enc and raw[:200] not in enc          # kept encrypted, never readable as a zip
+    run_page = c.get(f"/runs/{rid}").text
+    assert "Run the review again" in run_page and "deleted automatically" in run_page
+    hid = held_dirs[0].name
+    r = c.post(f"/held/{hid}/start", data={"csrf": _csrf(run_page)}, follow_redirects=False)
+    rid2 = r.headers["location"].split("/")[2]
+    _wait(app)
+    assert rid2 != rid and c.get(f"/runs/{rid2}/status").json()["state"] == "done"
+    assert "**Code reviewed:** demo.zip" in c.get(f"/runs/{rid2}/technical.md").text
+    # deleted on request, and a re-run then explains why it can't
+    c.post(f"/held/{hid}/delete", data={"csrf": _csrf(run_page)})
+    assert not (tmp_path / "held" / hid).exists()
+    assert c.post(f"/held/{hid}/start", data={"csrf": _csrf(run_page)}).status_code == 410
+
+
+def test_kept_code_expires_and_is_wiped_at_restart(tmp_path, monkeypatch):
+    from code_reviewer.app import held as held_mod
+    h = held_mod.Held(tmp_path)
+    z = tmp_path / "a.zip"
+    z.write_bytes(_zip_of(FIXTURE))
+    hid = h.keep("p", "zip", "a.zip", zip_path=z, token=None)
+    out = h.open_zip(hid, tmp_path / "back.zip")
+    assert out.read_bytes() == z.read_bytes()                      # decrypts exactly
+    hid2 = h.keep("p", "git", "https://github.com/o/r", value="https://github.com/o/r", token="tok-in-memory")
+    assert h.token(hid2) == "tok-in-memory"
+    assert b"tok-in-memory" not in b"".join(f.read_bytes() for f in (tmp_path / "held").rglob("*") if f.is_file())
+    h.now = lambda: 10**12                                         # an hour (and more) later
+    assert h.get(hid) is None and h.token(hid2) is None and not (tmp_path / "held" / hid).exists()
+    h.now = held_mod.time.time
+    h.keep("p", "zip", "a.zip", zip_path=z)
+    held_mod.Held(tmp_path)                                        # restart: the old key is gone, so wipe
+    assert not list((tmp_path / "held").iterdir())
+
+
+@pytest.mark.parametrize("a,b,same", [("code-reviewer-tool-main (1).zip", "code-reviewer-tool-main.zip", True),
+                                      ("My-deepseek-harness-main.zip", "code-reviewer-tool-main.zip", False),
+                                      ("https://github.com/o/atlas", "atlas-master.zip", True)])
+def test_code_names_compare_downloads_of_the_same_code(a, b, same):
+    from code_reviewer.app.held import code_name
+    assert (code_name(a) == code_name(b)) is same
+
+
+def test_other_projects_code_needs_confirming(web):
+    app, c = web
+    _login(c)
+    pid = _project(c, "Code Reviewer")
+    page = c.get(f"/projects/{pid}").text
+    c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "zip"},
+           files={"upload": ("code-reviewer-tool-main.zip", _zip_of(FIXTURE), "application/zip")})
+    _wait(app)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("My-deepseek-harness-main/app.py", "print('hi')\n")
+    r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "zip"},
+               files={"upload": ("My-deepseek-harness-main.zip", buf.getvalue(), "application/zip")},
+               follow_redirects=False)
+    assert r.status_code == 200 and "Is this the right project?" in r.text and "My-deepseek-harness-main.zip" in r.text
+    assert len(app.state.store.runs(pid)) == 1                     # nothing started until confirmed
+    hid = re.search(r"/held/([a-f0-9]{24})/start", r.text).group(1)
+    r = c.post(f"/held/{hid}/start", data={"csrf": _csrf(page)}, follow_redirects=False)
+    assert r.status_code == 303
+    _wait(app)
+    assert len(app.state.store.runs(pid)) == 2
+    # a fresh download of the same code is not questioned
+    r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "zip"},
+               files={"upload": ("code-reviewer-tool-main (1).zip", _zip_of(FIXTURE), "application/zip")},
+               follow_redirects=False)
+    assert r.status_code == 303
+    _wait(app)
+
+
+def test_token_field_with_help_only_on_safe_connections(tmp_path):
+    app = create_app("web", tmp_path)
+    app.state.users.add("shaun", ADMIN_PW, admin=True)
+    local = TestClient(app, base_url="http://localhost")
+    _login(local)
+    pid = _project(local, "Private")
+    page = local.get(f"/projects/{pid}").text
+    assert 'name="access_token"' in page and "How to get a read-only access token" in page
+    assert "Contents: Read-only" in page and "Repositories: Read" in page
+    remote = TestClient(app, base_url="http://192.168.1.20")
+    _login(remote)
+    page = remote.get(f"/projects/{pid}").text
+    assert 'name="access_token"' not in page and "switched off on this connection" in page
+    r = remote.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "git",
+                    "repo_url": "https://github.com/o/r", "access_token": "ghp_" + "x" * 20})
+    assert r.status_code == 400
+
+
+def test_typed_token_reaches_git_only_in_memory(tmp_path, monkeypatch):
+    app = create_app("web", tmp_path)
+    app.state.users.add("shaun", ADMIN_PW, admin=True)
+    c = TestClient(app, base_url="http://localhost")
+    _login(c)
+    pid = _project(c, "Private")
+    seen = {}
+    def fake_clone(url, ref, dest, token=None):
+        seen["token"] = token
+        raise intake.IntakeError("stop here")
+    monkeypatch.setattr(intake, "clone_repo", fake_clone)
+    typed = "github_pat_" + secrets.token_hex(12)
+    page = c.get(f"/projects/{pid}").text
+    c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "git",
+           "repo_url": "https://github.com/o/r", "access_token": typed})
+    _wait(app)
+    assert seen["token"] == typed
+    on_disk = b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
+    assert typed.encode() not in on_disk                           # not in runs, logs, audit or kept code
+
+
+def test_saved_tokens_need_a_key_outside_the_data_folder(tmp_path, monkeypatch):
+    from code_reviewer.app.security import GitTokens
+    monkeypatch.delenv("CODE_REVIEWER_SECRET_KEY", raising=False)
+    monkeypatch.setenv("CODE_REVIEWER_SECRET_KEY_FILE", str(tmp_path / "missing"))
+    t = GitTokens("web", tmp_path)
+    assert not t.can_save()
+    with pytest.raises(ValueError):
+        t.save("github.com", "github_pat_" + "a" * 30)
+    monkeypatch.setenv("CODE_REVIEWER_SECRET_KEY", secrets.token_urlsafe(40))
+    tok = "github_pat_" + secrets.token_hex(16)
+    t.save("github.com", tok)
+    assert t.get("github.com") == tok and t.status()["github.com"] == "saved"
+    assert tok.encode() not in (tmp_path / "git-tokens.enc").read_bytes()
+    monkeypatch.setenv("CODE_REVIEWER_SECRET_KEY", secrets.token_urlsafe(40))   # key changed or file copied away
+    assert t.get("github.com") is None

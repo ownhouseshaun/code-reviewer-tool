@@ -5,6 +5,14 @@
 <p><a href="/projects/{{ project.id }}">&larr; {{ project.name }}</a></p>
 <h1>Review of {{ project.name }}</h1>
 <p class="muted">Started {{ run.started|local }} · code from {{ run.source }}</p>
+{% if kept and run.state not in ['queued', 'running'] %}
+<div class="kept"><span class="muted">The code is kept encrypted until {{ kept.expires_local }}, then deleted automatically.</span>
+  <form method="post" action="/held/{{ kept.id }}/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="use_ai" value="{{ '1' if run.outcome and run.outcome.ai and run.outcome.ai != 'off' else '' }}">
+    <button type="submit">Run the review again</button></form>
+  <form method="post" action="/held/{{ kept.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="danger">Delete the code now</button></form></div>
+{% endif %}
 
 {% if run.state in ['queued', 'running'] %}
   <div class="banner warn">Reviewing… this page updates by itself.</div>

@@ -19,23 +19,38 @@
     <p class="muted">Key: {% if ai.has_key %}set on the server{% else %}<b>not set</b>{% endif %}. The administrator sets it as
     CODE_REVIEWER_AI_KEY in the server's environment; it is never typed into or stored by the web app.</p>
     {% endif %}
-    <h2 style="margin-top:24px">Private repositories</h2>
+    <h2 style="margin-top:24px">Private repositories {% include "_token_help.html" %}</h2>
+    {% if error %}<p class="notice warn">{{ error }}</p>{% endif %}
     <p class="muted">Lets "Repository link" fetch private repositories. Use a <b>read-only</b> token that can only see the
     repositories to be reviewed (GitHub: fine-grained token with Contents: read; Bitbucket: repository access token with
-    Repositories: read). It is passed to git in its environment, never in the link, and removed from error messages.</p>
-    {% if mode == 'desktop' %}
-    <label for="gh">GitHub token {% if tokens['github.com'] == 'set' %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
-    <input id="gh" type="password" name="github_token" autocomplete="off">
-    <label for="bb">Bitbucket token {% if tokens['bitbucket.org'] == 'set' %}<span class="muted">(a token is stored; leave empty to keep it)</span>{% endif %}</label>
-    <input id="bb" type="password" name="bitbucket_token" autocomplete="off">
-    <p class="muted">Stored in this computer's secure key store, never in a file.</p>
-    {% else %}
-    <p class="muted">{% for h, st in tokens.items() %}{{ 'GitHub' if h == 'github.com' else 'Bitbucket' }}: {% if st == 'set' %}token set{% elif st == 'placeholder' %}<b style="color:var(--warn)">example value set, not a real token</b>{% else %}no token{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
-    {% if 'placeholder' in tokens.values() %}<br><b style="color:var(--warn)">An example value (such as YOUR_TOKEN) was set instead of a real token, so it is ignored.
-    Restart the container with a real read-only token.</b>{% endif %}
-    The administrator sets CODE_REVIEWER_GITHUB_TOKEN or CODE_REVIEWER_BITBUCKET_TOKEN in the server's environment;
-    tokens are never typed into or stored by the web app.</p>
+    Repositories: read). It is passed to git in its environment, never in the link, and removed from error messages.
+    A token can also be typed for a single review on the project page.</p>
+    {% if mode == 'desktop' or (user and user.a) %}
+      {% if can_save_tokens and token_safe %}
+        {% for h, field, label in [('github.com', 'github', 'GitHub'), ('bitbucket.org', 'bitbucket', 'Bitbucket')] %}
+        <label for="{{ field }}">{{ label }} token
+          {% if tokens[h] == 'saved' %}<span class="muted">(a token is saved; leave empty to keep it)</span>
+          {% elif tokens[h] == 'set' %}<span class="muted">({{ 'a token is stored' if mode == 'desktop' else 'the server environment has one' }}; a saved token takes its place)</span>{% endif %}</label>
+        <input id="{{ field }}" type="password" name="{{ field }}_token" autocomplete="new-password" spellcheck="false">
+        {% if tokens[h] in ['saved'] or (mode == 'desktop' and tokens[h] == 'set') %}
+        <label class="inline"><input type="checkbox" name="remove_{{ field }}" value="1"> Remove the saved {{ label }} token</label>{% endif %}
+        {% endfor %}
+        <p class="muted">{% if mode == 'desktop' %}Stored in this computer's secure key store, never in a file.{% else %}
+        Saved encrypted. The key is kept outside the app's data folder (the server's secret key), so a copy of the data
+        folder alone never reveals a token.{% endif %}</p>
+      {% elif not token_safe %}
+        <p class="notice warn">Tokens can only be entered over HTTPS or on the server itself (localhost).</p>
+      {% else %}
+        <p class="notice warn">Saving tokens is switched off because the server has no secret key. Start the container
+        with a long random value in <code>CODE_REVIEWER_SECRET_KEY</code> (or a Docker secret named
+        <code>code_reviewer_key</code>) to switch it on. Tokens can still be typed for a single review.</p>
+      {% endif %}
     {% endif %}
+    <p class="muted">{% for h, st in tokens.items() %}{{ 'GitHub' if h == 'github.com' else 'Bitbucket' }}:
+      {% if st == 'saved' %}token saved{% elif st == 'set' %}token set{% elif st == 'placeholder' %}<b style="color:var(--warn)">example value set, not a real token</b>{% else %}no token{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
+    {% if 'placeholder' in tokens.values() %}<br><b style="color:var(--warn)">An example value (such as YOUR_TOKEN) was set
+    instead of a real token, so it is ignored.</b>{% endif %}
+    {% if mode == 'web' %}The server's environment can also provide CODE_REVIEWER_GITHUB_TOKEN or CODE_REVIEWER_BITBUCKET_TOKEN.{% endif %}</p>
     <p><button type="submit">Save</button></p>
   </form>
 </div>

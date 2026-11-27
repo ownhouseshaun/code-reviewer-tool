@@ -130,6 +130,7 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     out = [
         f"# Technical review: {review.target}",
         "",
+        f"**Code reviewed:** {review.source or review.target}", "",
         f"**Commit:** {review.commit} · **Run:** {review.started} · **code-reviewer** {__version__} · "
         f"**Gate:** fails at {fail_at.name} or above",
         "",
@@ -189,6 +190,8 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     out += ["", "## 3. What was checked", "", "| Check | Covers | Status | Notes |", "|---|---|---|---|"]
     for r in review.results:
         out.append(f"| {r.name} | {r.covers} | **{r.status}** | {r.detail or f'{len(r.findings)} finding(s)'} |")
+
+    out += coverage_markdown(review)
 
     inventory = [d for r in review.results for d in r.inventory]
     if review.profile_effects:
@@ -265,6 +268,27 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     return "\n".join(out)
 
 
+def coverage_markdown(review: Review) -> list[str]:
+    """What each check could and could not analyse. Limits are listed here, never counted as issues."""
+    cov = review.coverage or {}
+    if not cov:
+        return []
+    out = ["", "### Coverage: what was analysed", ""]
+    if cov.get("languages"):
+        out += ["| Language | Files | Checked by | Gap |", "|---|---|---|---|"]
+        out += [f"| {r['language']} | {r['files']:,} | {', '.join(r['checked_by'])} | {r['gap'] or 'none'} |"
+                for r in cov["languages"]]
+    if cov.get("limits"):
+        out += ["", f"**Analysis limits ({len(cov['limits'])}).** These depend on file size and how busy the machine "
+                "was, so they are listed here and never change the counts:", ""]
+        out += [f"- {c}" for c in cov["limits"][:60]]
+        if len(cov["limits"]) > 60:
+            out.append(f"- ... and {len(cov['limits']) - 60} more (see review.json)")
+    if cov.get("left_out"):
+        out += ["", "**Left out of the review:**", ""] + [f"- {x}" for x in cov["left_out"]]
+    return out
+
+
 def _where(f: Finding) -> str:
     return f"{f.file}:{f.line}" if f.line else f.file
 
@@ -272,13 +296,15 @@ def _where(f: Finding) -> str:
 def to_json(review: Review, fail_at: Severity) -> str:
     passed, reasons = gate(review, fail_at)
     return json.dumps({
-        "schema_version": SCHEMA_VERSION, "tool": "code-reviewer", "version": __version__, "target": review.target, "commit": review.commit,
+        "schema_version": SCHEMA_VERSION, "tool": "code-reviewer", "version": __version__, "target": review.target, "source": review.source,
+        "commit": review.commit,
         "started": review.started, "passed": passed, "gate_reasons": reasons, "fail_at": fail_at.name,
         "scanners": [{"name": r.name, "status": r.status, "detail": r.detail, "findings": len(r.findings)}
                      for r in review.results],
         "findings": [{**f.to_dict(), "clauses": clauses_for(f)} for f in review.findings],
         "data_destinations": [d for r in review.results for d in r.inventory],
         "profile_effects": review.profile_effects,
+        "coverage": review.coverage,
         "standards_coverage": standards.coverage(review),
         "accepted": [{**f.to_dict(), "exception": e} for f, e in review.accepted],
     }, indent=2)

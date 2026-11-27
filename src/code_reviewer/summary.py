@@ -106,6 +106,7 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
 
     name = (profile.name if profile and profile.present and profile.name else review.target)
     out = [f"# Code review summary: {name}", "",
+           f"**Code reviewed:** {review.source or review.target}", "",
            f"Reviewed {review.started}" + (f", version {review.commit}. " if not review.commit.startswith("not available")
                                             else " (uploaded code, no version history). ")
            + (f"Project stage: **{profile.stage}**, {'internet-facing' if profile.internet_facing else 'internal'}."
@@ -268,6 +269,14 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
             "own logic) need a person or a penetration test."]
     out += [f"- {r.name} did not run ({r.detail}), so its area is not covered." for r in review.results
             if r.status != Status.RAN and r.name not in ("npm-audit",)]
+    cov = review.coverage or {}
+    gaps = [r for r in cov.get("languages", []) if r["gap"]]
+    if gaps:
+        out.append("- No code-pattern rules exist yet for " + ", ".join(f"{r['language']} ({r['files']} files)" for r in gaps)
+                   + ": only secrets and outside services were checked there.")
+    if cov.get("limits"):
+        out.append(f"- In {len(cov['limits'])} large or complex file(s) the deeper analysis stopped at its time limit "
+                   "(simpler checks still ran). They are listed in the technical report and do not change the counts.")
     if profile is not None:
         out += [f"- {p}" for p in profile.problems]
     out.append("")

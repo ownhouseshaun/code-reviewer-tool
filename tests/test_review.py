@@ -450,3 +450,27 @@ def test_issue_groups_only_say_not_approved_for_approval_findings():
     assert "data sent to outside services" in names
     assert "outside services the profile has not approved" in names
     assert "AI use the profile does not declare" in names
+
+
+def test_analysis_limits_are_coverage_notes_not_issues(tmp_path):
+    """Time limits depend on how busy the machine is; they must never change the counts."""
+    out = tmp_path / "out"
+    main([str(FIXTURE), "--out", str(out), "--no-ai"])
+    data = json.loads((out / "review.json").read_text())
+    assert not any(f["rule_id"] == "ANALYSIS-INCOMPLETE" for f in data["findings"])
+    cov = data["coverage"]
+    assert any(r["language"] == "Python" and "Python security (bandit)" in r["checked_by"] for r in cov["languages"])
+    assert any(r["language"] == "JavaScript" for r in cov["languages"])
+    tech = (out / "review-technical.md").read_text()
+    assert "### Coverage: what was analysed" in tech and "**Code reviewed:**" in tech
+    assert "**Code reviewed:**" in (out / "review-summary.md").read_text()
+
+
+def test_languages_without_rules_are_named_as_gaps(tmp_path):
+    (tmp_path / "main.go").write_text("package main\nfunc main() {}\n")
+    out = tmp_path / "out"
+    main([str(tmp_path), "--out", str(out), "--no-ai"])
+    cov = json.loads((out / "review.json").read_text())["coverage"]
+    go = next(r for r in cov["languages"] if r["language"] == "Go")
+    assert "no code-pattern rules for Go" in go["gap"]
+    assert "No code-pattern rules exist yet for Go" in (out / "review-summary.md").read_text()

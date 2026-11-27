@@ -76,6 +76,7 @@ class ScannerResult:
     inventory: list[dict] = field(default_factory=list)
     strengths: list[dict] = field(default_factory=list)      # what the project does well
     improvements: list[dict] = field(default_factory=list)   # worth doing even when the review passes
+    coverage: list[str] = field(default_factory=list)        # limits of what this check could analyse (not findings)
 
 
 @dataclass
@@ -86,6 +87,8 @@ class Review:
     results: list[ScannerResult]
     accepted: list[tuple[Finding, dict]] = field(default_factory=list)
     profile_effects: list[str] = field(default_factory=list)   # how the project profile changed this review
+    source: str = ""                                            # the code reviewed: zip name, repository or folder
+    coverage: dict = field(default_factory=dict)                # languages found and what analysed them
 
     @property
     def findings(self) -> list[Finding]:
