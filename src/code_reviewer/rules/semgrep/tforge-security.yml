@@ -121,16 +121,59 @@ rules:
     severity: ERROR
     message: SQL built with string formatting
     pattern-either:
-      - pattern: $C.execute(f"...", ...)
-      - pattern: $C.execute("..." % $X, ...)
-      - pattern: $C.execute("..." + $X, ...)
-      - pattern: $C.execute("...".format(...), ...)
-      - pattern: $C.execute(f"...")
+      # No parameters at all: every value is inside the SQL text.
+      - patterns:
+          - pattern: $C.execute($SQL)
+          - metavariable-pattern:
+              metavariable: $SQL
+              pattern-either:
+                - pattern: f"..."
+                - pattern: '"..." % $X'
+                - pattern: '"..." + $X'
+                - pattern: '"...".format(...)'
+      # Parameters passed, but the text is still built with %, + or .format.
+      - patterns:
+          - pattern: $C.execute($SQL, $P, ...)
+          - metavariable-pattern:
+              metavariable: $SQL
+              pattern-either:
+                - pattern: '"..." % $X'
+                - pattern: '"..." + $X'
+                - pattern: '"...".format(...)'
+      # Parameters passed, but an f-string puts something in a value position (= {x}, '{x}', LIKE {x}).
+      - patterns:
+          - pattern: $C.execute($SQL, $P, ...)
+          - metavariable-pattern:
+              metavariable: $SQL
+              pattern: f"..."
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?s)^.*(=|<|>|\bLIKE|\bIS|\bAND|\bOR|'|\\")\s*\{.*
     metadata:
       tforge-severity: BLOCKER
       category: injection
       why: If any part of the string comes from a user, they can read or change any data in the database.
       fix: Use parameterised queries (cursor.execute("... WHERE id = %s", (id,))).
+
+  - id: TF-SQL-DYNAMIC-NAMES
+    languages: [python]
+    severity: WARNING
+    message: SQL column or table names are built at run time (values are parameterised)
+    patterns:
+      - pattern: $C.execute($SQL, $P, ...)
+      - metavariable-pattern:
+          metavariable: $SQL
+          pattern: f"..."
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: (?s)^(?!.*(=|<|>|\bLIKE|\bIS|\bAND|\bOR|'|\\")\s*\{).*
+    metadata:
+      tforge-severity: MED
+      category: injection
+      why: The values are passed safely as parameters, but names (columns, tables, sort order) are built into the SQL
+        text. If any name can come from a request, an attacker can change the query.
+      fix: Check every name against a fixed allow-list (e.g. ALLOWED_COLUMNS) before building the query, or map
+        request fields to known column names.
 
   - id: TF-PLAINTEXT-SECRET-FILE
     languages: [python]

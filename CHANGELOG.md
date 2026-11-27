@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 (2026-11-27)
+- More accurate SQL findings, from a real review: when every value is passed as a parameter and only column or table
+  names are built into the SQL (`SET {cols} WHERE id=?`), it is now TF-SQL-DYNAMIC-NAMES (MED: check the names against
+  an allow-list), not a BLOCKER. Values built into the text (`= '{name}'`, `%`, `+`, `.format`) stay BLOCKER.
+- Reports no longer hide public web addresses: `TOKEN_URL = "https://identity.xero.com/connect/token"` was shown as
+  [REDACTED:SECRET]. Addresses with a user:password@ or a ?query are still redacted.
+- Benchmark: 28 of 28 planted flaws caught, 0 false alarms.
+
 ## 0.9.0 (2026-11-27): improvement plan, Phase 1 (part 1)
 - The same code gives the same counts: when the deeper analysis stops at its time limit in a large file (this
   depends on how busy the machine is), it is listed in a new Coverage section instead of counted as a medium issue.
