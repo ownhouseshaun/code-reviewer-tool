@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3 (2026-11-27)
+- Never "safe" on an assumption: SQL whose column or table names are built at run time (values parameterised) is HIGH,
+  not MED. The review cannot prove no caller passes a name from a request, so the code is "Not ready yet" until the
+  names are checked against an allow-list, or the owner records it as a known issue with a due date.
+- Strict is the default gate for every project (fail at MED), following TForge's "strictest gate" rule. "Standard"
+  (fail at HIGH) only applies when the project owner deliberately chooses it, and the report says so. A project with
+  no profile is strict too.
+
 ## 0.9.2 (2026-11-27): Phase 2 started
 - Organisational duties (an Information Officer, contracts, policies, training ...) are Notifications: never passed
   or failed, because they are not about the code. Reports say so wherever they appear.

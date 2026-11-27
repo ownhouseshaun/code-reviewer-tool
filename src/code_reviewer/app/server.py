@@ -240,7 +240,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             "financial": yn("financial"), "cards": yn("cards"), "regions": f("regions", "ZA"),
             "uses_ai": yn("uses_ai"), "providers": f("providers"), "models": f("models"), "ai_review": yn("ai_review"),
             "services": f("services"), "routes": f("routes"), "notes": f("notes"),
-            "gate": f("gate", "standard"), "test_code": f("test_code", "relaxed"), "skip": f("skip"),
+            "gate": f("gate", "strict"), "test_code": f("test_code", "relaxed"), "skip": f("skip"),
         }
         store.save_profile(pid, profile_mod.render(answers))
         audit.log(user["u"], "profile-saved", pid, ip(request))

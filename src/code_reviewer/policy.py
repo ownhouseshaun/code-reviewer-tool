@@ -29,10 +29,11 @@ def _raise(f: Finding, to: Severity, why: str) -> bool:
 
 
 def gate_for(prof) -> Severity:
-    """The severity at which the review fails: strict (and every new project) also fails on MED."""
-    if prof.present and (prof.stage == "new" or prof.strictness == "strict"):
-        return Severity.MED
-    return Severity.HIGH
+    """The severity at which the review fails. Strict (fail at MED) unless the owner deliberately chose standard
+    for an existing project: the review decides whether code is safe, so when in doubt it is strict."""
+    if prof.present and prof.stage != "new" and prof.strictness == "standard":
+        return Severity.HIGH
+    return Severity.MED
 
 
 def apply(results: list[ScannerResult], prof) -> list[str]:
@@ -124,7 +125,8 @@ def apply(results: list[ScannerResult], prof) -> list[str]:
     applied.append("Test code: " + ("issues only in tests are noted at LOW (relaxed)" if prof.test_code == "relaxed"
                                     else "issues in tests keep their full severity (strict)"))
     applied.append("Gate: " + ("fails at MED and above (" + ("new project" if prof.stage == "new" else "strict") + ")"
-                               if gate_for(prof) == Severity.MED else "fails at HIGH and above (standard)"))
+                               if gate_for(prof) == Severity.MED else
+                               "fails at HIGH and above (standard: chosen by the owner instead of the strict default)"))
     return applied
 
 

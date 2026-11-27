@@ -157,8 +157,8 @@ rules:
 
   - id: TF-SQL-DYNAMIC-NAMES
     languages: [python]
-    severity: WARNING
-    message: SQL column or table names are built at run time (values are parameterised)
+    severity: ERROR
+    message: SQL column or table names are built at run time and not checked against an allow-list
     patterns:
       - pattern: $C.execute($SQL, $P, ...)
       - metavariable-pattern:
@@ -168,10 +168,11 @@ rules:
           metavariable: $SQL
           regex: (?s)^(?!.*(=|<|>|\bLIKE|\bIS|\bAND|\bOR|'|\\")\s*\{).*
     metadata:
-      tforge-severity: MED
+      tforge-severity: HIGH
       category: injection
       why: The values are passed safely as parameters, but names (columns, tables, sort order) are built into the SQL
-        text. If any name can come from a request, an attacker can change the query.
+        text. This review cannot prove that no caller passes a name taken from a request; if one does, an attacker
+        can change the query. Until the names are checked against a fixed list, it cannot be called safe.
       fix: Check every name against a fixed allow-list (e.g. ALLOWED_COLUMNS) before building the query, or map
         request fields to known column names.
 

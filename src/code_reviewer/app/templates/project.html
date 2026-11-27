@@ -125,8 +125,8 @@
     <fieldset><legend>How the review runs</legend>
     <div class="grid">
       <div><label for="gt">Strictness</label><select id="gt" name="gate">
-        <option value="standard" {% if a.gate != 'strict' %}selected{% endif %}>Standard: fail at HIGH and above</option>
-        <option value="strict" {% if a.gate == 'strict' %}selected{% endif %}>Strict: fail at MED and above</option></select>
+        <option value="strict" {% if a.gate != 'standard' %}selected{% endif %}>Strict: fail at MED and above (recommended)</option>
+        <option value="standard" {% if a.gate == 'standard' %}selected{% endif %}>Standard: fail at HIGH and above (owner's choice)</option></select>
         <p class="help">New projects are always strict.</p></div>
       <div><label for="tc">Issues only in test code</label><select id="tc" name="test_code">
         <option value="relaxed" {% if a.test_code != 'strict' %}selected{% endif %}>Relaxed: noted at LOW (tests don't ship)</option>
