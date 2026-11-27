@@ -59,3 +59,9 @@ def test_rejects_bad_key(post):
 
 
 PRIVATE_KEY_PATTERN = r"-----BEGIN RSA PRIVATE KEY-----"
+
+
+def update_user(cur, user_id, **fields):
+    # Planted TF-SQL-DYNAMIC-NAMES: values are parameters, but column names come from the caller (MED, not BLOCKER)
+    cols = ", ".join(f"{k}=?" for k in fields)
+    cur.execute(f"UPDATE users SET {cols} WHERE id=?", (*fields.values(), user_id))

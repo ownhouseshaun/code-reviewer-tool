@@ -38,7 +38,7 @@ def test_coverage_marks_issues_on_the_fixture():
     assert cov["ISO27001-A.8.28"]["status"] == "issues"      # secure coding
     assert cov["ISO27001-A.5.17"]["status"] == "issues"      # authentication information (committed secrets)
     assert cov["ISO42001-A.6.2.6"]["status"] == "issues"     # AI operation: prompt injection etc.
-    assert cov["ISO27001-A.7.1"]["status"] == "people"       # physical security is never "checked"
+    assert cov["ISO27001-A.7.1"]["status"] == "notification"       # physical security is never "checked"
     md = report.markdown(review, Severity.HIGH, None, [])
     assert "#### ISO/IEC 27001:2022" in md and "| A.8.33 | Test information |" in md
 

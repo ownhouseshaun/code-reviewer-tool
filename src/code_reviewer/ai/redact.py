@@ -53,6 +53,11 @@ def _looks_random(s: str) -> bool:
     return classes >= 2 and len(set(s)) > 12
 
 
+# A plain web address (no user:password@, no ?query that could carry a key) is public, even when the variable is
+# called TOKEN_URL or AUTH_ENDPOINT. Hiding it makes reports harder to read and protects nothing.
+PLAIN_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._~/-]*)?$")
+
+
 def redact(text: str) -> tuple[str, dict[str, int]]:
     """Return the redacted text and a count of what was removed, for the report."""
     counts: dict[str, int] = {}
@@ -69,10 +74,15 @@ def redact(text: str) -> tuple[str, dict[str, int]]:
         if label in ("IP",):
             continue
         text = sub(label, pattern, text)
-    text = sub("SECRET", SECRET_ASSIGN, text, group=3)
+    def named_repl(m: re.Match) -> str:
+        if PLAIN_URL.match(m.group(3)):
+            return m.group()
+        counts["SECRET"] = counts.get("SECRET", 0) + 1
+        return m.group(1) + m.group(2) + "[REDACTED:SECRET]" + m.group(2)
+    text = SECRET_ASSIGN.sub(named_repl, text)
 
     def bare_repl(m: re.Match) -> str:
-        if m.group(2).startswith("[REDACTED"):
+        if m.group(2).startswith("[REDACTED") or PLAIN_URL.match(m.group(2)):
             return m.group()
         counts["SECRET"] = counts.get("SECRET", 0) + 1
         return m.group(1) + "[REDACTED:SECRET]"

@@ -19,7 +19,7 @@ PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
-    "TF-SILENT-EXCEPT", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
+    "TF-SILENT-EXCEPT", "TF-SQL-DYNAMIC-NAMES", "HYG-ENV-COMMITTED", "HYG-GITIGNORE-ENV", "HYG-NO-TESTS", "HYG-DOCKER-ROOT",
     "DEP-UNPINNED", "DEP-VULN-requests", "TF-DEBUG-ENABLED",
     "TF-JS-EVAL", "TF-JS-RAW-HTML", "TF-JS-SHELL-EXEC", "TF-JS-SQL-STRING-BUILD", "TF-JS-CORS-ANY-ORIGIN",
     "TF-JS-TOKEN-IN-LOCALSTORAGE", "TF-JS-INSECURE-RANDOM-TOKEN", "TF-JS-JWT-HARDCODED-SECRET", "TF-JS-TLS-OFF",
@@ -107,9 +107,30 @@ def test_baseline_accepts_only_valid_unexpired_entries(tmp_path):
 
 
 def test_policy_checks_are_not_checked_without_tforge_policies(tmp_path):
+    from code_reviewer.policy_register import rows
     (tmp_path / "tforge").mkdir()
-    rows = report.policy_status(tmp_path)
-    assert rows[0][1] == Status.NOT_CHECKED
+    (tmp_path / "laws").mkdir()
+    (tmp_path / "laws" / "something-new.pdf").write_bytes(b"%PDF new law")
+    got = {r["file"]: r for r in rows(tmp_path)}
+    assert got["tforge/"]["status"] == "NOT CHECKED"
+    assert got["laws/something-new.pdf"]["status"] == "NOT MAPPED"      # never silently ignored
+
+
+def test_every_document_given_to_the_reviewer_is_in_the_register():
+    """Non-negotiable: a document added to policies/ without an entry fails the build."""
+    from code_reviewer.engine import DEFAULT_POLICIES
+    from code_reviewer.policy_register import rows
+    unmapped = [r["file"] for r in rows(DEFAULT_POLICIES) if r["status"] == "NOT MAPPED"]
+    assert unmapped == [], f"add these to policy_register.REGISTER: {unmapped}"
+    files = {r["file"] for r in rows(DEFAULT_POLICIES)}
+    assert any("popia" in f for f in files) and any("nist-ai-rmf-1.0" in f for f in files)
+
+
+def test_organisational_duties_are_notifications_never_pass_or_fail(fixture_review):
+    tech = report.markdown(fixture_review, Severity.HIGH, None, [])
+    assert "Notification · POPIA s55" in tech and "- [ ]" not in tech
+    assert "| people |" not in tech and "| notification |" in tech
+    assert "## 6. Policies and documents applied" in tech
 
 
 def test_cli_writes_all_reports_and_exit_code(tmp_path):
@@ -164,7 +185,7 @@ def test_data_destinations_inventory(fixture_review):
 def test_report_has_compliance_and_checklist(fixture_review):
     md = report.markdown(fixture_review, Severity.HIGH, None, [])
     assert "## 5. Compliance summary" in md and "POPIA s19" in md
-    assert "Checks a code review cannot do" in md and "- [ ] **POPIA s72:**" in md
+    assert "Notifications: what a code review cannot check" in md and "**Notification · POPIA s72:**" in md
     assert "## 4. Where data goes" in md
 
 
@@ -486,3 +507,28 @@ def test_accuracy_benchmark_is_current_and_perfect():
     saved = benchmark.load()
     assert saved and {k: saved[k] for k in ("rules", "caught", "false_alarms")} == \
         {k: fresh[k] for k in ("rules", "caught", "false_alarms")}, "run: python -m code_reviewer.benchmark --write"
+
+
+def test_sql_with_parameterised_values_and_built_names_is_medium_not_critical(tmp_path):
+    """Seen in a real review: only column names were built in, every value was a parameter. That is a 'check the
+    names against a list' issue (MED), not an injection (BLOCKER). Values built into the text stay BLOCKER."""
+    (tmp_path / "db.py").write_text(
+        "def f(c, fields, rid, name):\n"
+        "    cols = ', '.join(f'{k}=?' for k in fields)\n"
+        "    c.execute(f'UPDATE runs SET {cols} WHERE id=?', (*fields.values(), rid))\n"
+        "    c.execute(f\"SELECT * FROM t WHERE name = '{name}' AND id = ?\", (rid,))\n")
+    out = tmp_path / "out"
+    main([str(tmp_path), "--out", str(out), "--no-ai"])
+    found = {(f["rule_id"], f["line"], f["severity"]) for f in json.loads((out / "review.json").read_text())["findings"]
+             if f["rule_id"].startswith("TF-SQL")}
+    assert ("TF-SQL-DYNAMIC-NAMES", 3, "MED") in found and ("TF-SQL-STRING-BUILD", 4, "BLOCKER") in found
+    assert not any(r == "TF-SQL-STRING-BUILD" and line == 3 for r, line, _ in found)
+
+
+def test_plain_urls_are_not_redacted_but_secrets_still_are():
+    from code_reviewer.ai.redact import redact
+    text = 'TOKEN_URL = "https://identity.xero.com/connect/token"\nAPI_TOKEN = "' + "ab12" * 8 + '"\n' \
+           'AUTH_URL = "https://x.example.com/cb?code=' + "zz99" * 6 + '"'
+    out, _ = redact(text)
+    assert "https://identity.xero.com/connect/token" in out
+    assert "ab12ab12" not in out and "zz99zz99" not in out
