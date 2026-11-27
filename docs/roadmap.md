@@ -3,6 +3,9 @@
 Set by the product owner on 2026-11-27. Every change to this tool follows this document, and every pull request
 updates the checkboxes below in the same change. Nothing is ticked without its "done when" being met.
 
+**Detailed plans** (what exactly, how, tests, done when, dependencies, risks, estimates for every open step):
+[Stage 1](plan/stage-1.md) · [Stage 2](plan/stage-2.md) · [Stages 3–5](plan/stage-3-5.md).
+
 **How to read the plan:** `[x]` done (with the version it shipped in) · `[ ]` to do · `[~]` in progress ·
 `[!]` blocked (with what it waits for). Step IDs (e.g. `1.C.4`) are used in pull requests and the changelog.
 
@@ -82,6 +85,7 @@ it until Stage 2.
 - [ ] 1.B.12 Confidence label on every finding: Confirmed / Likely / Needs a human check. *Done when:* every rule has one and reports show it
 - [ ] 1.B.13 Benchmark extended with public deliberately vulnerable apps (e.g. OWASP Juice Shop) as test data only. *Done when:* catch rate per class reported
 - [ ] 1.B.14 Second independent check for each risk class (layering). *Done when:* a table shows, per risk class, which two or more checks cover it, and gaps are listed
+- [ ] 1.B.15 Feedback loop closed: every reported miss or false alarm becomes a permanent benchmark case. *Done when:* the first five real feedback items have gone through it
 
 ### 1.C Every policy, every review
 - [x] 1.C.1 Organisational duties shown as notifications, never passed or failed (0.9.2)
@@ -136,6 +140,7 @@ it until Stage 2.
 ---
 
 ## Stage 2: AI joins the review, IP protected
+- [ ] 2.0 Local model evaluated (nothing leaves TForge) against an outside model on the benchmarks
 - [ ] 2.1 Masking design approved: what is masked (code identifiers, names, strings, comments, file paths, product names, URLs, secrets, personal information) and how it is reversed only inside TForge
 - [ ] 2.2 Masking built; nothing unmasked can be sent (enforced in code, not by setting)
 - [ ] 2.3 Masking test suite on real TForge projects: nothing identifying leaves (automated check plus manual inspection of dry runs)

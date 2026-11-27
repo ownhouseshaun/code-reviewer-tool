@@ -94,3 +94,7 @@ def test_roadmap_is_structured_and_honest():
             assert re.search(r"\(\d+\.\d+\.\d+\)", body), f"{sid}: a done step must name its version"
         if mark == "!":
             assert "Waits for:" in body, f"{sid}: a blocked step must say what it waits for"
+    # Every step that is not done has a detailed section (what, how, tests, done when) in docs/plan/.
+    plans = "\n".join(f.read_text() for f in (Path(__file__).parents[1] / "docs" / "plan").glob("*.md"))
+    missing = [sid for mark, sid, _ in steps if mark != "x" and sid not in plans]
+    assert not missing, f"open steps without a detailed plan section: {missing}"

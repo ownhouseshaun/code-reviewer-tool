@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.9.5 (2026-11-27)
+- Detailed plans for every open step in docs/plan/ (Stage 1, Stage 2, Stages 3-5): what exactly is built, how
+  (design, tools, data), how it is tested, when it is done, dependencies, risks and estimates. New steps 1.B.15
+  (feedback loop into the benchmark) and 2.0 (local model evaluation). A test fails if an open roadmap step has no
+  detailed plan section. Roadmap principle 8 and the agreed Stage 1 order of work.
 - docs/roadmap.md is now the structured plan for Stages 1 to 5: every step numbered (e.g. 1.C.4), with its status
   (done with version / to do / in progress / blocked with what it waits for) and when it counts as done. Every pull
   request ticks its steps. A test fails if step IDs repeat, a done step has no version, or a blocked step does not
