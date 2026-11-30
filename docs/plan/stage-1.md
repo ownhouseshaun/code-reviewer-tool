@@ -14,6 +14,45 @@ Order of work: build (1.B, 1.C, 1.D, 1.E) → verify against public benchmarks (
 
 ---
 
+## 1.V Verification (before any further features)
+
+### 1.V.1 Test pair 1: Claims Portal
+- **What:** a realistic customer insurance-claims portal in two versions, kept in `tests/fixtures/claims_portal/`,
+  with `ANSWER-KEY.md` beside them (never inside what is reviewed).
+- **Done when:** both versions and the answer key are reviewed by the product owner, and the baseline is recorded
+  (done: 26 of 40 caught fully, 1 partly, 3 too low, 10 missed; 1 false alarm on the good version).
+
+### 1.V.2 Fix what test pair 1 found
+- **F1:** the log rule must not treat token *counts* (`input_tokens`, `output_tokens`, `max_tokens`) as secrets;
+  the good version's line becomes a safe look-alike in the benchmark.
+- **D1:** merge findings only when they are on the same code (overlapping lines), never by 10-line blocks; the
+  second unprotected admin route must appear.
+- **D2:** TForge data-flow rules: request data reaching `pickle.loads`, unsafe `yaml.load`, `shell=True` commands
+  → critical, with planted flaws and safe look-alikes.
+- **D3:** one finding per account-enumeration flaw.
+- **D4:** personal information reached through calls (`body.get('phone')`) recognised in log lines.
+- **Done when:** the good version reports nothing at MEDIUM or above, all five are fixed with tests, and the bad
+  version's result is re-recorded. Steps planned elsewhere (1.D.2, 1.D.3) close the other misses.
+
+### 1.V.3 More test pairs
+- **What:** at least four more pairs, each realistic and complex: a TypeScript/Next.js app with an API and
+  database; a Django app with roles; an AI agent with tools, retrieval and MCP; a Go or Java service (to show
+  honestly where rules do not exist yet). Each with 30+ planted flaws spread over every risk class and an answer key.
+- **Done when:** each pair has a recorded baseline and its own fix list.
+
+### 1.V.4 Comparison with free tools and public benchmarks
+- **What:** run Semgrep (public rules), CodeQL (open-source code only, so only on the public benchmarks and our own
+  test pairs, never TForge code), SonarQube Community, Bandit, njsscan, and the dependency and secret scanners on
+  the same test pairs and on public benchmarks with known answers (OWASP Benchmark for Python, OpenSSF CVE
+  Benchmark). Count found, missed and false alarms per tool and per kind of flaw.
+- **Done when:** a comparison table is published, and every flaw another tool finds that ours misses is fixed or
+  recorded with the reason.
+
+### 1.V.5 Test pairs on every change
+- **What:** a test runs every pair on every change: the good version must stay clean, and the bad version must
+  keep catching every flaw already caught (no going backwards); the answer key's results are checked automatically.
+- **Done when:** CI fails on any regression.
+
 ## 1.A Foundations
 
 ### 1.A.9 Installed app allowed to run on TForge PCs

@@ -1,0 +1,5 @@
+[
+  {"name": "Test Customer One", "email": "customer.one@example.com", "phone": "000 000 0001"},
+  {"name": "Test Customer Two", "email": "customer.two@example.com", "phone": "000 000 0002"},
+  {"name": "Test Customer Three", "email": "customer.three@example.com", "phone": "000 000 0003"}
+]

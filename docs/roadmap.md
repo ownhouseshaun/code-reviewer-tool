@@ -57,6 +57,17 @@ previous stage is complete: every step `[x]`, tested, reviewed, and the exit gat
 without AI the tool cannot reliably judge business logic ("can user A see user B's records"); senior review covers
 it until Stage 2.
 
+### 1.V Verification (comes before any further features)
+Rule set by the product owner (2026-11-30): TForge's own projects are never used for testing. Testing uses pairs
+of realistic, complex test applications written for the purpose: a **bad** version with planted flaws (the tool
+must catch every one at the right severity) and a **good** version with every flaw fixed (the tool must report
+nothing at MEDIUM or above), each with an answer key.
+- [~] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded
+- [ ] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4
+- [ ] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
+- [ ] 1.V.4 Comparison with free tools and public benchmarks on the same test pairs and benchmark projects
+- [ ] 1.V.5 Every test pair re-run automatically on every change: good stays clean, bad stays fully caught
+
 ### 1.A Foundations
 - [x] 1.A.1 Three versions on one engine: command, installed app, web app (0.7.0)
 - [x] 1.A.2 Per-project profile that changes the checks; new and existing stages (0.8.0)

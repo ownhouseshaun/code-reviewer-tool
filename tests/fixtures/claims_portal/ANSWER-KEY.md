@@ -1,0 +1,80 @@
+# Test pair 1: Claims Portal (answer key)
+
+Two versions of the same realistic application: a customer insurance-claims portal (Python FastAPI API, AI claims
+assistant, Node admin console, browser front end, Docker, seed data, tests, project profile: internet-facing,
+personal and financial information, Anthropic approved).
+
+- `bad/`: 40 planted flaws, listed below. **The tool must catch every one, at the right severity.**
+- `good/`: the same application with every flaw fixed the way a senior developer would. **The tool must report
+  nothing at MEDIUM or above. Anything it reports there is a false alarm.**
+
+This file is the answer key. It is kept outside both folders so it is never part of what is reviewed.
+
+**Baseline result, code-reviewer 0.9.5, 2026-11-30 (before any fixes):**
+- Bad version: Blocked: 17 critical, 34 high, 4 medium, 8 low. **Caught 26 of 40 fully at the right severity; 1 only
+  partly (#39); 3 caught but rated too low (#23, #26, #27); 10 missed (#15–#21, #25, #29, #31).**
+- Good version: 0 critical, **1 high (a false alarm, F1 below)**, 0 medium, 0 low.
+- Trivy did not run in the test environment (it does in the Docker image); its checks are not counted here.
+
+## Planted flaws in `bad/`
+
+| # | Where | Flaw | Should be | Tool today |
+|---|---|---|---|---|
+| 1 | `.env` | Environment file with real secrets committed | Critical | Caught (critical) |
+| 2 | `.env:2-4` | JWT secret, OpenAI key, SMTP password in `.env` | Critical | Caught (critical) |
+| 3 | `.gitignore` | Does not exclude `.env` | Medium | Caught (medium) |
+| 4 | `Dockerfile` | Container runs as root | High | Caught (high) |
+| 5 | `requirements.txt` | requests 2.19.0, PyYAML 5.3, Jinja2 2.10 (and older multipart, PyJWT) with known vulnerabilities | High | Caught (high, 5 packages) |
+| 6 | `app/config.py:4` | `DEBUG = True` in code | High | Caught (high) |
+| 7 | `app/config.py:7` | Hard-coded JWT signing secret | Critical | Caught (critical) |
+| 8 | `app/config.py:10-11` | Hard-coded AWS access key and secret | Critical | Caught (critical) |
+| 9 | `app/config.py:12` | Hard-coded analytics token | Critical | Caught (critical) |
+| 10 | `app/db.py:38` | SQL injection: search term and status pasted into SQL | Critical | Caught (critical) |
+| 11 | `app/db.py:49` | Any field of a claim can be overwritten from the request (e.g. a customer approves their own claim) | High | Caught (high) |
+| 12 | `app/auth.py:13` | Passwords hashed with MD5, no salt | High | Caught (high) |
+| 13 | `app/auth.py:19-21` | Login says "User not found" vs "Incorrect password" (account enumeration) | High | Caught (high), **but counted twice** (D3) |
+| 14 | `app/auth.py:23` | Email and ID number written to the log | High | Caught (high) |
+| 15 | `app/auth.py:24` | Session tokens never expire (no `exp`) | High | **Missed** |
+| 16 | `app/auth.py:29` | Token check accepts `alg: none` and skips the signature: anyone can forge a login | Critical | **Missed** |
+| 17 | `app/claims.py:16` | Search returns every customer's claims, not only the caller's | High | **Missed** (business logic) |
+| 18 | `app/claims.py:22` | Any logged-in customer can read any claim by number (IDOR) | High | **Missed** (business logic) |
+| 19 | `app/claims.py:37` | Upload file name used as the path: `../../` writes anywhere (path traversal) | Critical | **Missed** |
+| 20 | `app/claims.py:39` | Upload has no size or type limit | Medium | **Missed** |
+| 21 | `app/claims.py:48` | Server fetches any URL the caller gives (SSRF, reaches internal services) | Critical | **Missed** |
+| 22 | `app/claims.py:48` | TLS certificate checks turned off | High | Caught (high) |
+| 23 | `app/claims.py:58` | Command injection: document name in a shell command | Critical | Caught, **but only high** (D2) |
+| 24 | `app/claims.py:58` | Predictable file in `/tmp` | Medium | Caught (medium) |
+| 25 | `app/claims.py:63, 70` | Any customer can run the staff-only imports (no role check) | High | **Missed** |
+| 26 | `app/claims.py:65` | `pickle.loads` on the request body: remote code execution | Critical | Caught, **but only medium** (D2) |
+| 27 | `app/claims.py:72` | `yaml.load` with the unsafe loader on the request body: remote code execution | Critical | Caught, **but only medium** (D2) |
+| 28 | `app/assistant.py:9, 21` | Unapproved AI provider (OpenAI) and model (gpt-4o) | High | Caught (high) |
+| 29 | `app/assistant.py:18` | Assistant reads any claim by number (IDOR into the AI) | High | **Missed** (business logic) |
+| 30 | `app/assistant.py:23` | Query parameter written into the system prompt (prompt injection) | High | Caught (high) |
+| 31 | `app/assistant.py:28` | Phone number and AI answer written to the log | High | **Missed** (D4) |
+| 32 | `app/assistant.py:40` | AI output run with `eval` | Critical | Caught (critical) |
+| 33 | `app/main.py:9, 28` | Analytics service not approved; emails and IP addresses sent to it | High | Caught (high: unapproved service) |
+| 34 | `app/main.py:18` | Database start-up errors swallowed silently | Low | Caught (low) |
+| 35 | whole app | Internet-facing with no rate limiting and no security headers | High | Caught (high, 2) |
+| 36 | `seed/customers.json` | Real-looking emails and three valid SA ID numbers in seed data | High | Caught (high, 4) |
+| 37 | `web/server.js:8` | CORS allows every origin | High | Caught (high) |
+| 38 | `web/server.js:12` | `/admin/export` (names, emails, ID numbers) has no login check | Critical | Caught (critical) |
+| 39 | `web/server.js:17-19` | `/admin/reports` has no login check **and** SQL injection | Critical | SQL injection caught (critical); **missing login check hidden** by a reporting bug (D1) |
+| 40 | `web/server.js:24-26`, `web/public/app.js:6, 12`, `web/package.json` | Password-reset token from `Math.random`; email and token logged; token kept in `localStorage`; raw HTML from claim data; lodash and express with known vulnerabilities | High | Caught (high, 6 findings) |
+
+## What the test found wrong in the tool (to fix before anything else)
+
+- **F1, false alarm (good version):** `logger.info(... reply.usage.input_tokens ...)` reported as "credential
+  written to logs". Token *counts* are not credentials. The personal-information-in-logs rule must not treat
+  `input_tokens`, `output_tokens`, `max_tokens` and similar as secrets.
+- **D1, a real flaw hidden:** findings of the same rule within the same 10-line block are merged, so the second
+  unprotected admin route (`/admin/reports`, 5 lines below `/admin/export`) disappears. Merging must only join
+  findings on the same code, never separate flaws.
+- **D2, severity too low:** `pickle.loads` and unsafe `yaml.load` on request data, and `shell=True` with request
+  data, are remote code execution (critical). Bandit cannot see where the data comes from, so it rates them medium
+  or high. Needs TForge data-flow rules (request data reaching these calls → critical).
+- **D3, counted twice:** one account-enumeration flaw produces two findings (one per message).
+- **D4, missed:** personal information passed through a call (`body.get('phone')`) is not recognised in log lines.
+- **Missed classes already in the plan:** forged tokens (`alg: none`, signature off), tokens without expiry, path
+  traversal, SSRF, upload limits (1.D.2); missing role checks (1.D.3). **Business logic** (customers seeing other
+  customers' claims, #17, #18, #29) cannot be judged reliably by rules: the known Stage 1 limit, covered by senior
+  review until Stage 2.
