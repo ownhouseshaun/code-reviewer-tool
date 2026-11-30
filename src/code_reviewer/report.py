@@ -59,7 +59,12 @@ def verdict(passed: bool, reasons: list[str], counts: dict[str, int], fail_at: S
     only BLOCKERs are 'Blocked'; HIGH issues alone are 'Not ready yet' (fix them or give each an owner)."""
     stopping = sum(n for k, n in counts.items() if Severity[k] >= fail_at)
     critical = counts.get("BLOCKER", 0)
-    if any("scanner" in r for r in reasons):
+    if any("consistency-check" in r for r in reasons):
+        key = "incomplete"
+        line = ("The review ran twice on the same code and the two results differ, so neither can be trusted on its "
+                "own. Every finding from both runs is listed; run the review again and report the difference." + (
+                    f" It found {stopping} issue(s) at {fail_at.name} or above." if stopping else ""))
+    elif any("scanner" in r for r in reasons):
         key = "incomplete"
         line = "Some checks could not run, so the review cannot vouch for those areas." + (
             f" It also found {stopping} issue(s) at {fail_at.name} or above." if stopping else "")

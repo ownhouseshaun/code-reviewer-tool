@@ -77,7 +77,20 @@ def run_review(root: Path, label: str, out: Path, prof: "profile.Profile | None"
     (out / OUTPUT_MARKER).write_text("Reports written by code-reviewer. This folder is never scanned.\n")
 
     progress(f"Reviewing {label} ({'profile: ' + prof.stage + ' project' if prof.present else 'no profile: default checks'})")
-    review, notes = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
+    runs = consistency_runs()
+    if runs == 1:
+        review, notes = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
+        review.results.append(ScannerResult(
+            "consistency-check", "Every review runs twice on the same code; the two results must be identical",
+            Status.NOT_RUN, "switched off (allowed in the test suite only): this review ran once"))
+    else:
+        # Every review runs twice, independently, and the two results are compared (no single run is trusted).
+        progress("Run 1 of 2")
+        review, notes = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
+        progress("Run 2 of 2 (consistency check: the same code must give the same result)")
+        second, _ = execute(root, label, extra_semgrep or [], prof, progress, heartbeat)
+        review.results.append(compare_runs(review, second))
+        progress("Consistency check: " + review.results[-1].detail)
     notes += extra_notes or []
     review.source = source or label
 
@@ -222,6 +235,47 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
                     results=results, accepted=kept, profile_effects=effects,
                     coverage=_coverage(root, results, excluded))
     return review, notes
+
+
+def consistency_runs() -> int:
+    """2 in normal use. Only the test suite may set CODE_REVIEWER_CONSISTENCY_RUNS=1 (for speed); every report
+    then says plainly that the consistency check was switched off."""
+    return 1 if os.environ.get("CODE_REVIEWER_CONSISTENCY_RUNS") == "1" else 2
+
+
+def _key(f: Finding) -> tuple:
+    return (f.rule_id, f.file, f.line, f.severity.name, f.evidence.strip()[:200])
+
+
+def compare_runs(first: Review, second: Review) -> ScannerResult:
+    """Compare two independent runs on the same code. Any difference makes the review Incomplete, and nothing is
+    dropped: a finding seen in only one run is added to the review and marked as such."""
+    a = {_key(f): f for f in first.findings}
+    b = {_key(f): f for f in second.findings}
+    only_first, only_second = [a[k] for k in a.keys() - b.keys()], [b[k] for k in b.keys() - a.keys()]
+    status_a = {r.name: r.status for r in first.results}
+    status_b = {r.name: r.status for r in second.results}
+    status_diff = sorted(n for n in status_a.keys() | status_b.keys() if status_a.get(n) != status_b.get(n))
+    for f in only_first:
+        f.title += " (found in only one of the two runs)"
+    by_name = {r.name: r for r in first.results}
+    for f in only_second:
+        f.title += " (found in only one of the two runs)"
+        target = by_name.get(f.tool) or next((r for r in first.results if any(x.tool == f.tool for x in r.findings)),
+                                              first.results[-1])
+        target.findings.append(f)
+    covers = "Every review runs twice on the same code; the two results must be identical"
+    if not (only_first or only_second or status_diff):
+        return ScannerResult("consistency-check", covers, Status.RAN,
+                             f"both runs identical ({len(a)} finding(s), {len(status_a)} checks)")
+    parts = []
+    if only_first or only_second:
+        parts.append(f"{len(only_first) + len(only_second)} finding(s) appeared in only one run "
+                     f"({len(only_first)} only in run 1, {len(only_second)} only in run 2)")
+    if status_diff:
+        parts.append("checks that ran differently: " + ", ".join(status_diff))
+    return ScannerResult("consistency-check", covers, Status.FAILED,
+                         "the two runs differ: " + "; ".join(parts) + ". All findings from both runs are kept.")
 
 
 # Which checks read which kind of file. "secrets", "data-flows" and "project-hygiene" read every file.

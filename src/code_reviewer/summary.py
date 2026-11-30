@@ -49,6 +49,7 @@ CHECK_NAMES = {
     "strengths": "Good practices already in place",
     "ai-review": "AI review of each finding and of the riskiest files",
     "project-profile": "Project profile: owner and settings are in place",
+    "consistency-check": "Consistency: the whole review ran twice and the two results were compared",
 }
 
 # Strengths that a finding in the same area contradicts.
@@ -183,6 +184,10 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
                 f"{_count(n, 'issue')} found" if n else f"Passed ({_count(len(r.findings), 'minor note')})")
             if r.name in ("strengths", "data-flows"):
                 res = r.detail
+            if r.name == "consistency-check":
+                res = "Passed: " + r.detail
+        elif r.name == "consistency-check" and r.status == Status.FAILED:
+            res = "**The two runs differ.** " + r.detail
         elif r.status == Status.FAILED:
             res = "**Could not complete.** This area is not covered by this review."
         else:

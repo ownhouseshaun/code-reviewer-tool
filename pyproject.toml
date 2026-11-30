@@ -1,6 +1,6 @@
 [project]
 name = "code-reviewer"
-version = "0.9.5"
+version = "0.9.6"
 description = "TForge code reviewer: security, data-protection and AI-governance checks for any project"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -34,6 +34,8 @@ packages = ["src/code_reviewer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/fixtures holds code that is reviewed (test applications, planted flaws), not tests of this tool.
+norecursedirs = ["fixtures", ".*", "node_modules"]
 
 [tool.uv]
 # Semgrep 1.187 pins versions of these libraries that have published vulnerabilities (mcp 1.29.0, opentelemetry

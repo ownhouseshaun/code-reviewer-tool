@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.6 (2026-11-30)
+- Every review now runs twice on the same code, independently, and the two results are compared (1.V.6). Identical:
+  "Consistency check: both runs identical (N findings)" on the progress log and both reports. Any difference (a
+  finding seen in only one run, or a check that ran differently): the result is Incomplete, every finding from both
+  runs is kept and marked "found in only one of the two runs", and the reports say what differed. Reviews take about
+  twice as long. Only the test suite may switch it off, and the reports then say so.
+- Test pair 1 (Claims Portal: bad with 40 planted flaws, good with all fixed) and its answer key, with the baseline
+  (1.V.1). Verification workstream 1.V added to the roadmap and plan, ahead of further features.
+- Test runner no longer collects the test applications' own tests (tests/fixtures).
+
 ## 0.9.5 (2026-11-27)
 - Detailed plans for every open step in docs/plan/ (Stage 1, Stage 2, Stages 3-5): what exactly is built, how
   (design, tools, data), how it is tested, when it is done, dependencies, risks and estimates. New steps 1.B.15

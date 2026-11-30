@@ -67,6 +67,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [ ] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
 - [ ] 1.V.4 Comparison with free tools and public benchmarks on the same test pairs and benchmark projects
 - [ ] 1.V.5 Every test pair re-run automatically on every change: good stays clean, bad stays fully caught
+- [x] 1.V.6 Every review runs twice on the same code and the two results are compared; any difference makes the result Incomplete and keeps every finding from both runs (0.9.6)
 
 ### 1.A Foundations
 - [x] 1.A.1 Three versions on one engine: command, installed app, web app (0.7.0)
