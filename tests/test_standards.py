@@ -77,3 +77,24 @@ def test_standards_practices_are_reported(tmp_path):
     review, _ = execute(tmp_path, "t", [])
     areas = {i["area"] for r in review.results for i in r.improvements}
     assert {"Environments", "Security logging", "Change records", "Documentation"} <= areas
+
+
+def test_roadmap_is_structured_and_honest():
+    """docs/roadmap.md: unique step IDs; every ticked step names the version it shipped in; every blocked step
+    says what it waits for; every open Stage 1 step under 1.B-1.F says when it is done or what it covers."""
+    import re
+    from pathlib import Path
+    text = (Path(__file__).parents[1] / "docs" / "roadmap.md").read_text()
+    steps = re.findall(r"^- \[(.)\] (\d+(?:\.[A-Z])?(?:\.\d+)+) (.+)$", text, re.M)
+    ids = [s[1] for s in steps]
+    assert len(steps) > 60 and len(ids) == len(set(ids)), "step IDs must be unique"
+    for mark, sid, body in steps:
+        assert mark in "x ~!", f"{sid}: unknown status [{mark}]"
+        if mark == "x":
+            assert re.search(r"\(\d+\.\d+\.\d+\)", body), f"{sid}: a done step must name its version"
+        if mark == "!":
+            assert "Waits for:" in body, f"{sid}: a blocked step must say what it waits for"
+    # Every step that is not done has a detailed section (what, how, tests, done when) in docs/plan/.
+    plans = "\n".join(f.read_text() for f in (Path(__file__).parents[1] / "docs" / "plan").glob("*.md"))
+    missing = [sid for mark, sid, _ in steps if mark != "x" and sid not in plans]
+    assert not missing, f"open steps without a detailed plan section: {missing}"

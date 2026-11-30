@@ -1,0 +1,45 @@
+# code-reviewer project profile. Keep it in the project; review changes to it like code.
+# Every field changes what the reviewer checks. See docs/profile.md in the code-reviewer repo.
+
+project:
+  name: "Claims Portal"
+  owner: "Test Owner"                # signs off exceptions and known issues
+  description: "Customer insurance claims portal with an AI claims assistant"
+
+# new      = nothing built yet: strict from the first commit, no parked issues
+# existing = already built: current problems are recorded as known issues with owners and due dates
+stage: existing
+
+# internal = staff only, on the office network or VPN;  public = reachable from the internet
+exposure: public
+
+users: [customers]                  # any of: staff, customers, public, children
+
+data:                           # what personal information the project handles (POPIA)
+  personal_information: true
+  special_personal_information: false   # health, religion, race, biometrics, criminal record (POPIA s26)
+  children: false
+  financial: true
+  card_payments: false       # turns on PCI DSS checks
+
+regions: [ZA]              # where users are; EU turns on GDPR checks
+
+ai:
+  uses_ai: true
+  approved_providers: [Anthropic]   # any AI provider in the code that is not listed here is a finding
+  approved_models: [claude-opus-5-5]         # any model name in the code that is not listed here is a finding
+  ai_review: false            # allow redacted code to be sent to Claude for the AI review
+
+# Outside services the project is allowed to send data to. Anything else found in the code is a finding.
+# Use the names shown under "Where data goes" in the report.
+approved_services: [Anthropic]
+
+sensitive_routes: [/admin, /export]            # extra routes that must require login, e.g. [/billing, /export]
+
+notes: ""                       # anything a reviewer should know; also given to the AI review as context
+
+review:
+  strictness: strict             # strict (default) = fail at MED; standard = fail at HIGH, only by the owner's choice
+  test_code: relaxed         # relaxed = issues only in test code are noted at LOW; strict = full severity
+  skip_paths: []             # folders left out of the review, e.g. [vendor, docs/generated]; listed in the report
+

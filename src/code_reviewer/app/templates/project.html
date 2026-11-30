@@ -112,7 +112,7 @@
 
     <fieldset><legend>AI and outside services</legend>
     <label class="inline"><input type="checkbox" name="uses_ai" {% if a.uses_ai == 'y' %}checked{% endif %}> the project uses AI</label>
-    <label class="inline"><input type="checkbox" name="ai_review" {% if a.ai_review == 'y' %}checked{% endif %}> allow the AI review (sends redacted code to Claude)</label>
+    <label class="inline"><input type="checkbox" name="ai_review" {% if a.ai_review == 'y' %}checked{% endif %}> allow the AI review <span class="muted">(locked until Stage 2: nothing is sent to an AI model until masking of TForge code is built and proven)</span></label>
     <p class="help">If unticked but the code talks to an AI provider, that is a HIGH finding (undeclared AI use).</p>
     <div class="grid">
       <div><label for="ap">Approved AI providers</label><input id="ap" type="text" name="providers" value="{{ a.providers }}">

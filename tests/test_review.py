@@ -533,3 +533,43 @@ def test_plain_urls_are_not_redacted_but_secrets_still_are():
     out, _ = redact(text)
     assert "https://identity.xero.com/connect/token" in out
     assert "ab12ab12" not in out and "zz99zz99" not in out
+
+
+def test_every_review_runs_twice_and_identical_runs_pass(tmp_path, monkeypatch):
+    monkeypatch.delenv("CODE_REVIEWER_CONSISTENCY_RUNS", raising=False)
+    out = tmp_path / "out"
+    main([str(FIXTURE), "--out", str(out), "--no-ai"])
+    data = json.loads((out / "review.json").read_text())
+    check = next(s for s in data["scanners"] if s["name"] == "consistency-check")
+    assert check["status"] == "RAN" and check["detail"].startswith("both runs identical")
+    assert "Consistency: the whole review ran twice" in (out / "review-summary.md").read_text()
+
+
+def test_runs_that_differ_make_the_review_incomplete_and_keep_everything(tmp_path, monkeypatch):
+    from code_reviewer import engine
+    from code_reviewer.models import Finding
+    monkeypatch.delenv("CODE_REVIEWER_CONSISTENCY_RUNS", raising=False)
+    real, calls = engine.execute, []
+
+    def flaky(*a, **k):
+        review, notes = real(*a, **k)
+        calls.append(1)
+        if len(calls) == 2:   # the second run sees one extra finding
+            review.results[0].findings.append(Finding("TF-FLAKY", Severity.LOW, "flaky", "app.py", 1, "test"))
+        return review, notes
+    monkeypatch.setattr(engine, "execute", flaky)
+    (tmp_path / "app.py").write_text("x = 1\n")
+    outcome = engine.run_review(tmp_path, "t", tmp_path / "out", None, ai=False)
+    assert len(calls) == 2 and outcome.verdict["key"] == "incomplete"
+    assert "two results differ" in outcome.verdict["line"]
+    data = json.loads((tmp_path / "out" / "review.json").read_text())
+    flaky_f = [f for f in data["findings"] if f["rule_id"] == "TF-FLAKY"]
+    assert flaky_f and "only one of the two runs" in flaky_f[0]["title"]          # nothing dropped
+    assert next(s for s in data["scanners"] if s["name"] == "consistency-check")["status"] == "FAILED"
+
+
+def test_switched_off_consistency_check_is_stated(tmp_path):
+    out = tmp_path / "out"
+    main([str(FIXTURE), "--out", str(out), "--no-ai"])
+    check = next(s for s in json.loads((out / "review.json").read_text())["scanners"] if s["name"] == "consistency-check")
+    assert check["status"] == "NOT RUN" and "ran once" in check["detail"]

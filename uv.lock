@@ -399,7 +399,7 @@ wheels = [
 
 [[package]]
 name = "code-reviewer"
-version = "0.9.4"
+version = "0.9.6"
 source = { editable = "." }
 dependencies = [
     { name = "bandit" },

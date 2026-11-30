@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.6 (2026-11-30)
+- Every review now runs twice on the same code, independently, and the two results are compared (1.V.6). Identical:
+  "Consistency check: both runs identical (N findings)" on the progress log and both reports. Any difference (a
+  finding seen in only one run, or a check that ran differently): the result is Incomplete, every finding from both
+  runs is kept and marked "found in only one of the two runs", and the reports say what differed. Reviews take about
+  twice as long. Only the test suite may switch it off, and the reports then say so.
+- Test pair 1 (Claims Portal: bad with 40 planted flaws, good with all fixed) and its answer key, with the baseline
+  (1.V.1). Verification workstream 1.V added to the roadmap and plan, ahead of further features.
+- Test runner no longer collects the test applications' own tests (tests/fixtures).
+
+## 0.9.5 (2026-11-27)
+- Detailed plans for every open step in docs/plan/ (Stage 1, Stage 2, Stages 3-5): what exactly is built, how
+  (design, tools, data), how it is tested, when it is done, dependencies, risks and estimates. New steps 1.B.15
+  (feedback loop into the benchmark) and 2.0 (local model evaluation). A test fails if an open roadmap step has no
+  detailed plan section. Roadmap principle 8 and the agreed Stage 1 order of work.
+- docs/roadmap.md is now the structured plan for Stages 1 to 5: every step numbered (e.g. 1.C.4), with its status
+  (done with version / to do / in progress / blocked with what it waits for) and when it counts as done. Every pull
+  request ticks its steps. A test fails if step IDs repeat, a done step has no version, or a blocked step does not
+  say what it waits for.
+- Project profile: "allow the AI review" now says it is locked until Stage 2 (1.A.8).
+
 ## 0.9.4 (2026-11-27)
 - docs/roadmap.md: the principles every change follows (no assumptions, no single check trusted alone, nothing left
   out, accuracy measured, strict by default, TForge IP never leaves unprotected, people decide until the tool has
