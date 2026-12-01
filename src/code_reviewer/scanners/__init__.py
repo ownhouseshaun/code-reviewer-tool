@@ -1,6 +1,7 @@
 from .dataflows import DataFlowScanner
 from .deps import NpmAuditScanner, PipAuditScanner, TrivyScanner
 from .hygiene import HygieneScanner
+from .routes import RoutesScanner
 from .secrets import SecretsScanner
 from .strengths import StrengthsScanner
 from .static import BanditScanner, SemgrepScanner
@@ -17,4 +18,5 @@ def default_scanners(extra_semgrep: list[str] | None = None, profile=None):
         HygieneScanner(),
         DataFlowScanner(profile),
         StrengthsScanner(),
+        RoutesScanner(profile.sensitive_routes if profile and profile.present else None),
     ]

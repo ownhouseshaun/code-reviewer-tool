@@ -172,6 +172,43 @@ rules:
         on the server.
       fix: Use JSON.parse and validate the result against a schema.
 
+  - id: TF-JS-MASS-ASSIGNMENT
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The whole request body is written into a record (mass assignment)
+    mode: taint
+    pattern-sources: *js-sources
+    pattern-sanitizers:
+      - pattern: $S.safeParse(...)
+      - pattern: $S.parse(...)
+      - pattern: _.pick(...)
+      - pattern: pick(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $F(..., $X, ...)
+                      - pattern: $O.$F(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: (?i)^(update|save|upsert|patch|insert|create)\w*$
+              - pattern: '$M.update({..., data: $X, ...})'
+              - pattern: '$M.create({..., data: $X, ...})'
+              - pattern: Object.assign($T, $X)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(body|data|payload|input|patch|fields|values|updates|changes|attrs|attributes)$
+          - focus-metavariable: $X
+    metadata:
+      tforge-severity: HIGH
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: Every field the caller sends is saved, including ones they must not set (role, salary, approved,
+        owner), which turns any edit form into a way to raise their own rights or change other data.
+      fix: Validate the body against a schema that lists only the fields this caller may change (zod .strict()),
+        and pass only those.
+
   # ---------------------------------------------------------------- Python
   - id: TF-SSRF
     languages: [python]

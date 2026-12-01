@@ -160,7 +160,8 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
         finally:
             with lock:
                 running.pop(sc.name, None)
-        progress(f"  {sc.name}: {result.status}")
+        why = f" ({result.detail})" if result.status != Status.RAN and result.detail else ""
+        progress(f"  {sc.name}: {result.status}{why}")
         return result
 
     def beat():
@@ -216,6 +217,11 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
         for r in results:
             r.findings = [f for f in r.findings if not any(f.file == e or f.file.startswith(e.rstrip("/") + "/")
                                                            for e in excluded)]
+            if r.name == "routes":
+                from .scanners.routes import summarise
+                r.routes = [x for x in r.routes if not any(x["file"] == e or x["file"].startswith(e.rstrip("/") + "/")
+                                                           for e in excluded)]
+                r.detail = summarise(r.routes)
     results.append(_profile_result(prof))
     effects = policy.apply(results, prof)
     results[-1].detail += ("; " if results[-1].detail else "") + f"{len(effects)} profile setting(s) applied" if effects else ""

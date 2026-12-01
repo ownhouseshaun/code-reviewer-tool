@@ -77,6 +77,7 @@ class ScannerResult:
     strengths: list[dict] = field(default_factory=list)      # what the project does well
     improvements: list[dict] = field(default_factory=list)   # worth doing even when the review passes
     coverage: list[str] = field(default_factory=list)        # limits of what this check could analyse (not findings)
+    routes: list[dict] = field(default_factory=list)         # every route and how it is protected
 
 
 @dataclass

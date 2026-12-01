@@ -34,6 +34,7 @@ PLANTED = {
     "TF-JS-JWT-ALG-NONE", "TF-JS-JWT-DECODE-AS-AUTH", "TF-JS-JWT-NO-EXPIRY", "TF-JS-COOKIE-NO-FLAGS",
     "TF-JS-WEAK-PASSWORD-HASH", "TF-JS-LOGIN-USER-ENUMERATION", "TF-NEXT-SOURCE-MAPS", "TF-NEXT-PUBLIC-SECRET",
     "TF-JWT-NO-VERIFY", "TF-JWT-NO-EXPIRY", "TF-COOKIE-NO-FLAGS", "TF-JS-SQL-DYNAMIC-NAMES", "TF-DB-URL-WITH-PASSWORD",
+    "TF-JS-MASS-ASSIGNMENT",
 }
 
 
@@ -698,3 +699,51 @@ def test_ai_call_logging_is_recognised_from_the_reply_object():
     from code_reviewer.scanners.strengths import PRACTICES
     pattern = next(p.pattern for p in PRACTICES if p.area == "AI call logging")
     assert re.search(pattern, "console.info('ai', { model: reply.model, usage: reply.usage })")
+
+
+PAYDESK = Path(__file__).parent / "fixtures" / "paydesk"
+
+
+def test_route_check_finds_the_middleware_gap_and_the_admin_route_without_a_role():
+    """1.D.3: PayDesk bad #4 (middleware leaves /api out) and #25 (admin salaries: login but no role)."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    r = RoutesScanner(["/api/admin", "/api/payslips"]).scan((PAYDESK / "bad").resolve())
+    got = {(f.rule_id, f.severity.name) for f in r.findings}
+    assert got == {("ROUTE-MIDDLEWARE-SKIPS-API", "HIGH"), ("ROUTE-NO-ROLE-CHECK", "BLOCKER")}
+    assert {x["path"] for x in r.routes} >= {"/api/admin/salaries", "/api/employees/:id", "/auth/callback"}
+
+
+def test_route_check_is_silent_on_properly_protected_apps():
+    """The good versions protect every route (proxy matcher + public list; Express role helper in another file)."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    assert RoutesScanner(["/api/admin", "/api/payslips"]).scan((PAYDESK / "good").resolve()).findings == []
+    good_claims = Path(__file__).parent / "fixtures" / "claims_portal" / "good"
+    assert RoutesScanner(["/admin", "/export"]).scan(good_claims.resolve()).findings == []
+
+
+def test_route_without_any_login_check_is_reported(tmp_path):
+    from code_reviewer.scanners.routes import RoutesScanner
+    route = tmp_path / "app" / "api" / "admin" / "users"
+    route.mkdir(parents=True)
+    (route / "route.ts").write_text("export async function GET() { return Response.json(await db.users()); }\n")
+    (tmp_path / "app" / "api" / "login").mkdir(parents=True)
+    (tmp_path / "app" / "api" / "login" / "route.ts").write_text("export async function POST() {}\n")
+    findings = RoutesScanner().scan(tmp_path).findings
+    assert [(f.rule_id, f.severity.name) for f in findings] == [("ROUTE-NO-LOGIN", "BLOCKER")]
+
+
+def test_fastapi_login_middleware_covers_every_route_except_its_open_paths(tmp_path):
+    """Seen on this tool's own web app: an @app.middleware('http') that redirects to /login protects every route."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    (tmp_path / "server.py").write_text(
+        "def create_app():\n"
+        "    @app.middleware('http')\n"
+        "    async def guard(request, call_next):\n"
+        "        if request.url.path not in ('/login', '/healthz') and not current(request):\n"
+        "            return RedirectResponse('/login')\n"
+        "        return await call_next(request)\n\n"
+        "    @app.get('/projects')\n    def projects(request):\n        return []\n\n"
+        "    @app.get('/healthz')\n    def health():\n        return 'ok'\n")
+    r = RoutesScanner().scan(tmp_path)
+    assert {x["path"]: x["login"] for x in r.routes} == {"/projects": "middleware", "/healthz": "public by name"}
+    assert r.findings == []

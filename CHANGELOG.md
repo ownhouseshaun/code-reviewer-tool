@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.11 (2026-12-01)
+- **Login and role checks on every route (1.D.3, first part).** A new check lists every route the project exposes,
+  for Next.js (route handlers, `middleware.ts` / `proxy.ts` matchers and their public paths), FastAPI (route and
+  router dependencies, HTTP login middleware), Flask (login decorators, `before_request`) and Express, and how each
+  is protected: login middleware, a check in the handler, public by its name (login, password reset, health), or
+  no login check found. The table is in every technical report and in review.json. Findings: a route with no login
+  check (critical on admin-type routes and on routes the profile lists as sensitive); an admin route that checks the
+  login but not the role (role helpers such as `requireStaff` are recognised from their definition in any file);
+  a Next.js middleware that leaves `/api` out, so each API route has to protect itself.
+- **Mass assignment (JS/TS):** the whole request body passed into an update or create is reported, unless it went
+  through a schema check first (zod `parse` / `safeParse`, `pick`). Benchmark: 56 of 56, 0 false alarms.
+- The progress log says why a check did not run ("bandit: NOT RUN (not applicable to this project)").
+- Found by running the new check on this tool's own web app: a FastAPI `@app.middleware("http")` that sends anyone
+  not logged in to the login page now counts as protecting every route except the paths it leaves open.
+- PayDesk bad: 36 of 40 caught (was 33): #4, #19, #25. Good versions and this tool's own review: still clean.
+
 ## 0.9.10 (2026-12-01)
 - **PD-F2** Licences: only strong copyleft (GPL, AGPL, SSPL, EUPL) is HIGH ("may oblige TForge to publish its own
   code"). Weak copyleft (LGPL, MPL, EPL, CDDL) is LOW, explaining that its duties cover the library, not TForge code
