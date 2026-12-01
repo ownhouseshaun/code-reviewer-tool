@@ -59,6 +59,11 @@ copy, so #1 and #2 are not measured here; the web app run confirms):
 - Still missed: #20 (upload size and type limits), #25 (role checks: 1.D.3), #17, #18, #29 (business logic).
 - Good version: 0 findings.
 
+**Web app in Docker, code-reviewer 0.9.9, 2026-12-01 (current baseline, confirms the above):**
+- Bad version: Blocked: 21 critical, 32 high, 2 medium, 10 low. **Caught 35 of 40 fully at the right severity;
+  0 partly; 0 rated too low; 5 missed** (#17, #18, #20, #25, #29).
+- Good version: Ready to release: **0 findings.**
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |

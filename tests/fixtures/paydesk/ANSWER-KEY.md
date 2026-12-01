@@ -106,3 +106,15 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   #29 (personal records sent to the AI provider: 1.E.2), #18, #28 (business logic).
 - Good version: Ready to release: **0 findings.** PD-F1 fixed.
 - Fixed: PD-F1, PD-D1 to PD-D6; #2, #3, #5, #9, #11 to #15, #17, #20 to #24, #27, #30, #34, #37 newly caught.
+
+**Web app in Docker, code-reviewer 0.9.9, 2026-12-01 (official baseline; no 0.9.8 web run was made):**
+- Bad version: Blocked: 16 critical, 32 high, 3 medium, 1 low. **Caught 33 of 40 fully; 1 rated too low (#10);
+  6 missed (#4, #18, #19, #25, #28, #29)**, the same as the command line.
+- Good version: Not ready yet: **14 high, all false alarms (PD-F2 below).**
+- **PD-F2, false alarm:** Trivy rates LGPL-3.0 as a restrictive licence, and the tool reported each of the 14
+  platform builds of `@img/sharp-*` (installed by Next.js 15/16 for image optimisation; one is used per machine)
+  as HIGH "could oblige TForge to publish its own code". That is true of GPL/AGPL, not LGPL, which covers only the
+  library. Fixed in 0.9.10: strong copyleft (GPL, AGPL, SSPL, EUPL) stays HIGH; weak copyleft (LGPL, MPL, EPL, CDDL)
+  is LOW with the real duty explained; with "X OR Y" the less restrictive choice counts.
+- **PD-F3, good practice not recognised:** logging `reply.model` and `reply.usage` was not counted as AI call
+  logging, so the report suggested adding it. Suggestion only, never part of the result. Fixed in 0.9.10.
