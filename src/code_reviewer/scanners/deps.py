@@ -177,6 +177,55 @@ class NpmAuditScanner(Scanner):
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
 
 
+_STRONG = re.compile(r"(?i)((?<![L])GPL|AGPL|SSPL|EUPL|OSL-|CC-BY-SA|Sleepycat)")
+_WEAK = re.compile(r"(?i)(LGPL|MPL|EPL|CDDL|CPL-)")
+
+
+_LINK_EXCEPTIONS = re.compile(r"(?i)WITH\s+(Classpath-exception|GCC-exception|LLVM-exception|Autoconf-exception)")
+_RANK = {"none": 0, "weak": 1, "strong": 2}
+
+
+def licence_level(expr: str) -> str:
+    """'strong', 'weak' or 'none' for an SPDX expression. With OR the user picks one alternative, so the least
+    restrictive counts; with AND every part applies, so the most restrictive counts. AND binds tighter than OR."""
+    tokens = re.findall(r"\(|\)|[^\s()]+", expr)
+    pos = 0
+
+    def term() -> str:
+        nonlocal pos
+        if pos < len(tokens) and tokens[pos] == "(":
+            pos += 1
+            level = disjunction()
+            pos += 1  # ")"
+            return level
+        words = []
+        while pos < len(tokens) and tokens[pos] not in ("(", ")", "AND", "OR"):
+            words.append(tokens[pos])
+            pos += 1
+        text = " ".join(words)
+        if _STRONG.search(text):
+            return "weak" if _LINK_EXCEPTIONS.search(text) else "strong"
+        return "weak" if _WEAK.search(text) else "none"
+
+    def conjunction() -> str:
+        nonlocal pos
+        level = term()
+        while pos < len(tokens) and tokens[pos] == "AND":
+            pos += 1
+            level = max(level, term(), key=_RANK.get)
+        return level
+
+    def disjunction() -> str:
+        nonlocal pos
+        level = conjunction()
+        while pos < len(tokens) and tokens[pos] == "OR":
+            pos += 1
+            level = min(level, conjunction(), key=_RANK.get)
+        return level
+
+    return disjunction() if tokens else "none"
+
+
 def _vt(v: str) -> tuple:
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.+-]", v.strip())[:4])
 
@@ -237,12 +286,27 @@ class TrivyScanner(Scanner):
                     evidence=m.get("Message", ""), fix=m.get("Resolution", ""), category="configuration",
                 ))
             for lic in res.get("Licenses") or []:
-                if lic.get("Severity") in ("HIGH", "CRITICAL"):
+                if lic.get("Severity") not in ("HIGH", "CRITICAL"):
+                    continue
+                level = licence_level(lic.get("Name", ""))
+                if level == "strong":
                     findings.append(Finding(
                         rule_id="LICENSE-RESTRICTED", severity=Severity.HIGH,
                         title=f"{lic.get('PkgName')} uses a restrictive licence ({lic.get('Name')})",
                         file=target, line=None, tool="trivy", evidence=lic.get("Name", ""),
-                        why="Copyleft licences such as AGPL/GPL can oblige TForge to publish its own code.",
+                        why="Strong copyleft licences (GPL, AGPL, SSPL) can oblige TForge to publish its own code "
+                            "when the library is shipped with it or, for AGPL, offered over a network.",
                         fix="Replace the package or get a legal sign-off.", category="licensing",
+                    ))
+                elif level == "weak":
+                    findings.append(Finding(
+                        rule_id="LICENSE-WEAK-COPYLEFT", severity=Severity.LOW,
+                        title=f"{lic.get('PkgName')} uses a weak copyleft licence ({lic.get('Name')})",
+                        file=target, line=None, tool="trivy", evidence=lic.get("Name", ""),
+                        why="Weak copyleft (LGPL, MPL, EPL) applies to the library itself, not to TForge code that "
+                            "uses it as a separate, replaceable library. Changes to the library, or linking it "
+                            "statically into a binary, bring duties that need a legal check.",
+                        fix="Record it in the licence register; keep the library unmodified and replaceable, or "
+                            "get a legal sign-off.", category="licensing",
                     ))
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)

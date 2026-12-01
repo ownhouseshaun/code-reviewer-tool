@@ -57,7 +57,8 @@ PRACTICES = [
              r"(html\.escape|DOMPurify|bleach\.clean|markupsafe\.escape|sanitize-html)", "frontend"),
     Practice("AI call logging", "AI calls are logged (model, usage or response IDs), which supports ISO/IEC 42001 A.6.2.8 and EU AI Act Art 12.",
              "Log every AI call: model, provider, time, user, token usage and outcome (ISO/IEC 42001 A.6.2.8, EU AI Act Art 12).",
-             r"(usage\.(input|output)_tokens|usage\.prompt_tokens|log_inference|ai_call_log|llm_log|response\.model\b)", "ai"),
+             r"(usage\.(input|output)_tokens|usage\.prompt_tokens|log_inference|ai_call_log|llm_log|"
+             r"\b(response|reply|resp|message|completion|result)\.(model|usage)\b)", "ai"),
     Practice("AI refusals", "The code handles the AI declining a request (stop_reason refusal).",
              "Handle stop_reason == 'refusal' so a declined AI request is shown as such, not as an empty answer.",
              r"""stop_reason\s*===?\s*["']refusal""", "ai"),

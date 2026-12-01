@@ -679,3 +679,22 @@ def test_next_js_route_handlers_count_as_a_web_app(tmp_path):
     from code_reviewer.scanners.strengths import RELEVANCE
     code = "import { NextResponse } from 'next/server';\nexport async function POST(req: Request) {}\n"
     assert re.search(RELEVANCE["web"], code)
+
+
+@pytest.mark.parametrize("expr, level", [
+    ("LGPL-3.0-or-later", "weak"), ("Apache-2.0 AND LGPL-3.0-or-later", "weak"), ("MPL-2.0", "weak"),
+    ("GPL-3.0-only", "strong"), ("AGPL-3.0", "strong"), ("GPL-2.0-only AND MIT", "strong"),
+    ("MIT OR GPL-3.0", "none"), ("(MIT OR GPL-2.0) AND LGPL-2.1", "weak"),
+    ("GPL-2.0 WITH Classpath-exception-2.0", "weak"), ("MIT", "none"),
+])
+def test_licence_level_follows_spdx_and_or(expr, level):
+    """PD-F2: LGPL (sharp, used by every Next.js 15/16 app) is weak copyleft, not a 'publish your code' licence."""
+    from code_reviewer.scanners.deps import licence_level
+    assert licence_level(expr) == level
+
+
+def test_ai_call_logging_is_recognised_from_the_reply_object():
+    """PD-F3: logging reply.model and reply.usage is AI call logging."""
+    from code_reviewer.scanners.strengths import PRACTICES
+    pattern = next(p.pattern for p in PRACTICES if p.area == "AI call logging")
+    assert re.search(pattern, "console.info('ai', { model: reply.model, usage: reply.usage })")
