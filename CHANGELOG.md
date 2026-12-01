@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8 (2026-12-01)
+- **D11** The summary said "Passed: nothing found" for pip-audit and npm audit when their findings had been merged
+  into Trivy's report of the same library (0.9.7). A merged finding now counts for every tool that found it, and the
+  line says the issues are listed with Trivy's report.
+- Test pair 1, round 2 confirmed in the web app: bad version 31 of 40 caught fully (was 28), 0 rated too low, 9
+  missed (all planned); good version 0 findings.
+
 ## 0.9.7 (2026-12-01)
 - **F1** False alarm on AI token-count variables (`input_tokens`, `output_tokens`, `max_tokens`) in TF-PII-IN-LOGS
   and TF-PII-IN-LOGS-JS: excluded via negative-lookahead metavariable-regex. Benchmark: 0 false alarms.

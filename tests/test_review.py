@@ -643,3 +643,18 @@ def test_secrets_check_runs_both_tools_and_keeps_what_either_finds(monkeypatch, 
         _f("SECRET-entropy", "app/config.py", 9, Severity.BLOCKER, "detect-secrets", "secrets")]))
     result = sc.scan(tmp_path)
     assert sorted((f.line, f.tool) for f in result.findings) == [(7, "detect-secrets"), (9, "gitleaks")]
+
+
+def test_summary_counts_merged_findings_for_every_tool_that_found_them():
+    """D11: after pip-audit's finding is merged into Trivy's, pip-audit must not read 'Passed: nothing found'."""
+    from code_reviewer import summary
+    from code_reviewer.engine import _merge_overlaps
+    from code_reviewer.models import Review
+    pip = ScannerResult("pip-audit", "", Status.RAN, "", [
+        _f("DEP-VULN-requests", "requirements.txt", None, Severity.HIGH, "pip-audit", "dependencies")])
+    trivy = ScannerResult("trivy", "", Status.RAN, "", [
+        _f("DEP-requests@2.19.0", "requirements.txt", None, Severity.HIGH, "trivy", "dependencies")])
+    _merge_overlaps([pip, trivy])
+    text = summary.write(Review("x", "y", "z", [pip, trivy]), False, [], None, Severity.MED)
+    row = next(line for line in text.splitlines() if line.startswith("| Known security holes in Python libraries"))
+    assert "Passed: nothing found" not in row and "1 issue found" in row

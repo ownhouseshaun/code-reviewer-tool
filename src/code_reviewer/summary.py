@@ -176,12 +176,18 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
 
     # 5. What was checked
     out += ["## What was checked", "", "| Check | Result |", "|---|---|"]
+    every = [f for x in review.results for f in x.findings]
     for r in review.results:
         label = CHECK_NAMES.get(r.name, r.covers)
         if r.status == Status.RAN:
-            n = sum(1 for f in r.findings if f.severity >= Severity.MED)
-            res = "Passed: nothing found" if not r.findings else (
-                f"{_count(n, 'issue')} found" if n else f"Passed ({_count(len(r.findings), 'minor note')})")
+            # A finding merged into another tool's report (tool "trivy+pip-audit") still counts for every tool that
+            # found it: a check that found issues must never read "Passed: nothing found".
+            mine = r.findings + [f for f in every if r.name in f.tool.split("+")[1:]]
+            n = sum(1 for f in mine if f.severity >= Severity.MED)
+            res = "Passed: nothing found" if not mine else (
+                f"{_count(n, 'issue')} found" if n else f"Passed ({_count(len(mine), 'minor note')})")
+            if len(mine) > len(r.findings):
+                res += " (listed with Trivy's report of the same libraries)"
             if r.name in ("strengths", "data-flows"):
                 res = r.detail
             if r.name == "consistency-check":

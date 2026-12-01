@@ -62,7 +62,7 @@ Rule set by the product owner (2026-11-30): TForge's own projects are never used
 of realistic, complex test applications written for the purpose: a **bad** version with planted flaws (the tool
 must catch every one at the right severity) and a **good** version with every flaw fixed (the tool must report
 nothing at MEDIUM or above), each with an answer key.
-- [~] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded
+- [x] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded: bad 31 of 40 caught, good 0 findings (0.9.8)
 - [x] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4 (0.9.7)
 - [x] 1.V.2a Fix what test pair 1 found, round 2: D5 npm in Docker, D6 missing tool makes the review Incomplete, D7 Bandit no longer hides a different nearby flaw, D8 both secret scanners run, D9/D10 one flaw one finding (0.9.7)
 - [ ] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
