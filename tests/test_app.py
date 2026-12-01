@@ -94,6 +94,16 @@ def test_only_admins_change_settings(web):
 
 # --- web app: reviews ---------------------------------------------------------------------------------------
 
+def test_review_without_a_zip_shows_the_message_on_the_project_page(web):
+    app, c = web
+    _login(c)
+    r = c.post("/projects", data={"name": "No Zip", "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    pid = r.headers["location"].split("/")[2].split("?")[0]
+    r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(c.get(f"/projects/{pid}").text), "source": "zip"})
+    assert r.status_code == 400 and "Choose a zip file." in r.text and "Review the code" in r.text
+    assert not r.text.lstrip().startswith("{")
+
+
 def test_full_review_through_the_web_app(web, tmp_path):
     app, c = web
     _login(c)

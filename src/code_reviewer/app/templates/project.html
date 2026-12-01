@@ -11,6 +11,7 @@
 
 <div class="card">
   <h2>Review the code</h2>
+  {% if error %}<p class="notice fail">{{ error }}</p>{% endif %}
   <form method="post" action="/projects/{{ project.id }}/review" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="tabs">

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 import os
+import re
 
 from . import __version__, baseline, policy, profile, report, summary, timefmt
 from .models import Finding, Review, ScannerResult, Severity, Status
@@ -186,12 +187,7 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
     for r in results:
         if r.name == "project-hygiene":
             r.findings = [f for f in r.findings if not (f.rule_id == "HYG-DOCKER-ROOT" and f.file in trivy_root)]
-    # Bandit and our Semgrep rules often flag the same line; keep the TForge rule (it has the why/fix text).
-    tf_lines = [(f.file, f.line or 0) for r in results if r.name == "semgrep" for f in r.findings]
-    for r in results:
-        if r.name == "bandit":
-            r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT
-                          and not any(f.file == fl and abs((f.line or 0) - ln) <= 3 for fl, ln in tf_lines)]
+    _merge_overlaps(results)
     # Test code does not ship. Risky patterns there (eval in a test, Math.random for a test ID, asserts) are noted
     # at LOW so they never fail a review on their own. Secrets are the exception: a real key in a test still leaks.
     from .scanners.dataflows import _is_test
@@ -235,6 +231,76 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
                     results=results, accepted=kept, profile_effects=effects,
                     coverage=_coverage(root, results, excluded))
     return review, notes
+
+
+# A Bandit check and the TForge rules that report the same flaw. A Bandit finding is dropped only when one of
+# these fires within 3 lines; a different flaw on a nearby line (e.g. a predictable /tmp file next to a shell
+# command) is a separate finding and must stay.
+BANDIT_SAME_AS = {
+    "B102": {"TF-AI-OUTPUT-EXECUTED"}, "B307": {"TF-AI-OUTPUT-EXECUTED"},
+    "B301": {"TF-PICKLE-FROM-REQUEST"}, "B302": {"TF-PICKLE-FROM-REQUEST"},
+    "B506": {"TF-YAML-UNSAFE-FROM-REQUEST"},
+    "B602": {"TF-SHELL-FROM-REQUEST", "TF-AI-OUTPUT-EXECUTED"},
+    "B604": {"TF-SHELL-FROM-REQUEST", "TF-AI-OUTPUT-EXECUTED"},
+    "B605": {"TF-SHELL-FROM-REQUEST", "TF-AI-OUTPUT-EXECUTED"},
+    "B608": {"TF-SQL-STRING-BUILD", "TF-SQL-DYNAMIC-NAMES"},
+    "B501": {"TF-REQUESTS-VERIFY-FALSE"}, "B201": {"TF-DEBUG-ENABLED"},
+}
+_DEP_NAME = (re.compile(r"^DEP-VULN-(.+)$"), re.compile(r"^DEP-(.+)@"), re.compile(r"^NPM-(.+)$"))
+
+
+def _dep_key(f: Finding) -> tuple | None:
+    if f.category != "dependencies":
+        return None
+    for pat in _DEP_NAME:
+        m = pat.match(f.rule_id)
+        if m:
+            return f.file, m.group(1).lower().replace("_", "-")
+    return None
+
+
+def _merge_overlaps(results: list[ScannerResult]) -> None:
+    """One flaw, one finding. Where two tools report the same flaw, keep one finding at the stricter severity and
+    say which tools agreed; never drop a finding about a different flaw."""
+    tf = [(f.rule_id, f.file, f.line or 0) for r in results if r.name == "semgrep" for f in r.findings]
+    for r in results:
+        if r.name == "bandit":
+            r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT
+                          and not any(rule in BANDIT_SAME_AS.get(f.rule_id.removeprefix("BANDIT-"), ())
+                                      and f.file == fl and abs((f.line or 0) - ln) <= 3 for rule, fl, ln in tf)]
+    # The profile's sensitive-route rule and the general route rule report the same unprotected route.
+    project_routes = {(fl, ln) for rule, fl, ln in tf if rule == "TF-PROJECT-ROUTE-NO-AUTH"}
+    for r in results:
+        if r.name == "semgrep":
+            r.findings = [f for f in r.findings
+                          if not (f.rule_id == "TF-JS-ROUTE-NO-AUTH" and (f.file, f.line or 0) in project_routes)]
+    # pip-audit, npm audit and Trivy report the same vulnerable library. Trivy's text names the CVEs and the
+    # version that fixes them all, so its finding is kept, raised to the stricter severity if another tool says so.
+    order = {"trivy": 0, "pip-audit": 1, "npm-audit": 2}
+    groups: dict[tuple, list[tuple[ScannerResult, Finding]]] = {}
+    for r in results:
+        if r.name in order:
+            for f in r.findings:
+                key = _dep_key(f)
+                if key:
+                    groups.setdefault(key, []).append((r, f))
+    merged: dict[str, int] = {}
+    for items in groups.values():
+        if len({r.name for r, _ in items}) < 2:
+            continue
+        items.sort(key=lambda rf: order[rf[0].name])
+        keep_r, keep = items[0]
+        keep.severity = max(f.severity for _, f in items)
+        others = sorted({r.name for r, _ in items} - {keep_r.name})
+        keep.tool = "+".join([keep_r.name, *others])
+        keep.title += f" (also reported by {', '.join(others)})"
+        for r, f in items[1:]:
+            r.findings.remove(f)
+            merged[r.name] = merged.get(r.name, 0) + 1
+    for r in results:
+        if merged.get(r.name):
+            note = f"{merged[r.name]} finding(s) merged with another tool's report of the same library"
+            r.detail = f"{r.detail}; {note}" if r.detail else note
 
 
 def consistency_runs() -> int:

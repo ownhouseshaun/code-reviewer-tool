@@ -16,6 +16,29 @@ This file is the answer key. It is kept outside both folders so it is never part
 - Good version: 0 critical, **1 high (a false alarm, F1 below)**, 0 medium, 0 low.
 - Trivy did not run in the test environment (it does in the Docker image); its checks are not counted here.
 
+**Round 2, web app in Docker (all scanners, Trivy and npm included), 2026-12-01, after the 1.V.2 fixes:**
+- Profile: the project's profile in the web app must be this test app's `.code-reviewer.yml`. The web app uses the
+  profile saved on the project page and ignores the one inside an uploaded zip.
+- Bad version: Blocked: 17 critical, 40 high, 2 medium, 12 low. **Caught 28 of 40 fully at the right severity; 1
+  only partly (#2); 0 rated too low; 11 missed.** Fixed and confirmed: #13 (counted once), #23, #26, #27 (now
+  critical), #31 (phone number in the log), #39 (both admin routes shown), npm audit ran.
+- Good version: Ready to release: **0 critical, 0 high, 0 medium, 0 low.** F1 fixed; no false alarms.
+- New tool defects this round found (fixed in 0.9.7, local re-run confirms; web app re-run pending):
+  - **D7, a real flaw hidden (caused by the D2 fix):** any Bandit finding within 3 lines of a TForge finding was
+    dropped, whatever it was about. The new shell-command rule on `claims.py:58` hid Bandit's predictable-`/tmp`
+    finding there, so **#24 was missed**. Now a Bandit finding is dropped only when the nearby TForge rule reports
+    the same flaw.
+  - **D8, secrets missed:** with gitleaks installed (Docker) detect-secrets did not run, and gitleaks has no rule for
+    the JWT secret: **#7 missed and #2 only partly caught** (JWT secret and SMTP password in `.env`). Both tools now
+    run and their findings are combined.
+  - **D9, counted twice:** each unprotected admin route was reported by two rules (critical count 2 too high).
+  - **D10, counted twice:** pip-audit and Trivy (and npm audit and Trivy) each reported the same vulnerable library:
+    20 library findings for about 10 libraries. Now one finding per library at the stricter severity, naming both
+    tools.
+  - U1: starting a review without a zip showed a bare error page; the message now shows on the project page.
+- Still missed, all already planned: #15, #16, #19, #20, #21 (1.D.2), #25 (1.D.3), #17, #18, #29 (business logic,
+  the known Stage 1 limit).
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |
