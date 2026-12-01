@@ -1,0 +1,4 @@
+<h1>Claim {{ claim.pk }}</h1>
+<p>Amount: R{{ claim.amount }}</p>
+<div class="description">{{ claim.description|safe }}</div>
+<form method="post" action="approve/">{% csrf_token %}<button>Approve</button></form>

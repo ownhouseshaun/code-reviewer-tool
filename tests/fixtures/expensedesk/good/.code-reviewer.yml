@@ -1,0 +1,45 @@
+# code-reviewer project profile. Keep it in the project; review changes to it like code.
+# Every field changes what the reviewer checks. See docs/profile.md in the code-reviewer repo.
+
+project:
+  name: "ExpenseDesk"
+  owner: "Test Owner"                # signs off exceptions and known issues
+  description: "Expense claims portal: staff submit claims with receipts, managers approve, finance exports"
+
+# new      = nothing built yet: strict from the first commit, no parked issues
+# existing = already built: current problems are recorded as known issues with owners and due dates
+stage: existing
+
+# internal = staff only, on the office network or VPN;  public = reachable from the internet
+exposure: public
+
+users: [staff]                  # any of: staff, customers, public, children
+
+data:                           # what personal information the project handles (POPIA)
+  personal_information: true
+  special_personal_information: false   # health, religion, race, biometrics, criminal record (POPIA s26)
+  children: false
+  financial: true
+  card_payments: false       # turns on PCI DSS checks
+
+regions: [ZA]              # where users are; EU turns on GDPR checks
+
+ai:
+  uses_ai: false
+  approved_providers: []   # any AI provider in the code that is not listed here is a finding
+  approved_models: []         # any model name in the code that is not listed here is a finding
+  ai_review: false            # allow redacted code to be sent to Claude for the AI review
+
+# Outside services the project is allowed to send data to. Anything else found in the code is a finding.
+# Use the names shown under "Where data goes" in the report.
+approved_services: [Postmark]
+
+sensitive_routes: [/reports/export, /receipts]            # extra routes that must require login, e.g. [/billing, /export]
+
+notes: ""                       # anything a reviewer should know; also given to the AI review as context
+
+review:
+  strictness: strict             # strict (default) = fail at MED; standard = fail at HIGH, only by the owner's choice
+  test_code: relaxed         # relaxed = issues only in test code are noted at LOW; strict = full severity
+  skip_paths: []             # folders left out of the review, e.g. [vendor, docs/generated]; listed in the report
+

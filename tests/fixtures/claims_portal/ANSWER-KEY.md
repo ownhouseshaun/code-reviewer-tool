@@ -64,6 +64,11 @@ copy, so #1 and #2 are not measured here; the web app run confirms):
   0 partly; 0 rated too low; 5 missed** (#17, #18, #20, #25, #29).
 - Good version: Ready to release: **0 findings.**
 
+**After 0.9.12, command line, 2026-12-01:** #20 (upload read into memory with no size or type limit) newly caught
+(high: the profile is internet-facing). Expected in the web app: **36 of 40 caught fully.** Still missed: #25 (the
+staff-only imports are not named like admin routes, so the route check cannot tell they need a role), #17, #18, #29
+(business logic). Good version: 0 findings.
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |

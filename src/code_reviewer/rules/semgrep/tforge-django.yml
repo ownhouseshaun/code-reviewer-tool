@@ -1,0 +1,200 @@
+# Django and general Python web rules found by test pair 3 (ExpenseDesk).
+rules:
+  - id: TF-DJANGO-FIELDS-ALL
+    languages: [python]
+    severity: WARNING
+    message: Form or API serializer accepts every model field (fields = "__all__")
+    patterns:
+      - pattern-inside: |
+          class $C($BASE):
+            ...
+      - metavariable-regex:
+          metavariable: $BASE
+          regex: .*(ModelForm|ModelSerializer|HyperlinkedModelSerializer)$
+      - pattern: |
+          class Meta:
+            ...
+            fields = "__all__"
+            ...
+    metadata:
+      tforge-severity: HIGH
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: Every column becomes editable from the request, including ones the user must never set (owner, status,
+        approved_by, is_staff), so a normal user can approve their own claim or take over someone else's record.
+      fix: List only the fields this user may change (fields = ["description", "amount"]) and make the rest
+        read-only in serializers.
+
+  - id: TF-LOGIN-ENUMERATION-MESSAGE
+    languages: [python]
+    severity: WARNING
+    message: Login says whether an account exists
+    pattern-regex: (?i)["'](no such (user|account)|user not found|unknown (user|email|account)|no account (with|for|found)[^"']*|user does not exist|email (address )?not (found|registered)|account (does not|doesn't) exist)["']
+    metadata:
+      tforge-severity: HIGH
+      report-as: TF-LOGIN-USER-ENUMERATION
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A different message for "no such account" lets anyone find out which people have accounts, the first step
+        in password guessing and phishing.
+      fix: Show one message for every failure ("Incorrect username or password") and log the reason server-side.
+
+  - id: TF-INSECURE-RANDOM-TOKEN
+    languages: [python]
+    severity: WARNING
+    message: The random module used to make a token, password or key
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              $V = <... random.$F(...) ...>
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?i).*(token|secret|key|password|passwd|session|nonce|otp|reset|code).*
+          - pattern: random.$F(...)
+      - pattern: $R.set_cookie($N, <... random.$F(...) ...>, ...)
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      regulations: [POPIA-19, ISO27001-A.8.24]
+      why: Python's random module is predictable; values made with it can be guessed, so the token or password is not
+        secret.
+      fix: Use the secrets module (secrets.token_urlsafe(32)).
+
+  - id: TF-DJANGO-CSRF-EXEMPT
+    languages: [python]
+    severity: WARNING
+    message: CSRF protection switched off for a view (@csrf_exempt)
+    pattern: |
+      @csrf_exempt
+      def $F(...):
+        ...
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.28]
+      why: Any website a logged-in user visits can make their browser call this view with their session, for example
+        to delete their records.
+      fix: Remove @csrf_exempt. A webhook that cannot send a CSRF token must check the sender's signature instead.
+
+  - id: TF-XXE
+    languages: [python]
+    severity: ERROR
+    message: XML parsed with external entities enabled (XXE)
+    pattern-either:
+      - pattern: $E.XMLParser(..., resolve_entities=True, ...)
+      - pattern: $E.XMLParser(..., no_network=False, ...)
+      - pattern: $P.setFeature(feature_external_ges, True)
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: A crafted XML document can read files from the server (settings, keys) and make it call internal addresses.
+      fix: Parse untrusted XML with defusedxml, or keep resolve_entities=False and no_network=True.
+
+  - id: TF-SSTI
+    languages: [python]
+    severity: ERROR
+    message: Request data compiled as a template (server-side template injection)
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.POST
+              - pattern: $REQ.GET
+              - pattern: $REQ.body
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: await $REQ.json()
+              - pattern: $REQ.get_json(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(request|req)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Template($X, ...)
+              - pattern: $M.Template($X, ...)
+              - pattern: $ENV.from_string($X, ...)
+              - pattern: render_template_string($X, ...)
+          - focus-metavariable: $X
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: Template languages can read settings and objects (Django) or run code (Jinja2); whoever writes the
+        template text controls what the server reveals or does.
+      fix: Never compile request data as a template. Render a fixed template and pass the text in as a variable.
+
+  - id: TF-TEMPLATE-SAFE
+    languages: [generic]
+    paths:
+      include: ["*.html", "*.htm", "*.jinja", "*.jinja2", "*.j2", "*.djhtml"]
+    severity: WARNING
+    message: Template output marked safe (escaping switched off)
+    pattern-either:
+      - pattern-regex: \{\{[^}]*\|\s*safe\s*\}\}
+      - pattern-regex: \{%-?\s*autoescape\s+(off|false)\s*-?%\}
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: Text that users wrote is sent to the browser as HTML, so a script in it runs in every viewer's session
+        (stored XSS) and can steal their login.
+      fix: Remove |safe; if some formatting is needed, sanitise with bleach or nh3 first.
+
+  - id: TF-MARK-SAFE
+    languages: [python]
+    severity: WARNING
+    message: mark_safe or Markup on text that is not fixed
+    patterns:
+      - pattern-either:
+          - pattern: mark_safe($X)
+          - pattern: Markup($X)
+      - pattern-not: mark_safe("...")
+      - pattern-not: Markup("...")
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: Marking text safe switches off escaping; if any part came from a user, their script runs in the page.
+      fix: Use format_html (Django) or let the template escape it.
+
+  - id: TF-UPLOAD-NO-VALIDATION
+    languages: [python]
+    severity: WARNING
+    message: Upload field with no file type check
+    patterns:
+      - pattern-either:
+          - pattern: models.FileField(...)
+          - pattern: FileField(...)
+      - pattern-not: models.FileField(..., validators=$V, ...)
+      - pattern-not: FileField(..., validators=$V, ...)
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: Any file type is accepted, including HTML or scripts that run when someone opens them, and nothing limits
+        the size.
+      fix: Add validators=[FileExtensionValidator([...])] and check the size in the form (or with a size validator).
+
+  - id: TF-UPLOAD-READ-UNLIMITED
+    languages: [python]
+    severity: WARNING
+    message: Uploaded file read with no size limit
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def $FN(..., $F: UploadFile = $D, ...):
+                ...
+          - pattern-inside: |
+              def $FN(..., $F: UploadFile, ...):
+                ...
+      - pattern: await $F.read()
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: The whole upload is read into memory, however large, and nothing checks its type, so one request can fill
+        the server's memory or disk.
+      fix: Read at most a limit (await file.read(MAX_BYTES + 1)) and reject larger files; check the type.

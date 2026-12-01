@@ -120,5 +120,9 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   leaves /api out, high), #19 (whole body written to the record, high), #25 (admin route without a role check,
   critical) newly caught; #10 still rated too low; missed #18, #28 (business logic) and #29 (personal records sent
   to the AI: 1.E.2). Good version: 0 findings.
+- **Web app in Docker, code-reviewer 0.9.11, 2026-12-01 (current baseline):** bad Blocked: 17 critical, 34 high,
+  3 medium, 1 low; **36 of 40 caught fully**, 1 rated too low (#10), 3 missed (#18, #28 business logic; #29 personal
+  records sent to the AI). Good: **Ready to release**, 0 at medium or above; 14 low (the `sharp` LGPL licences,
+  PD-F2).
 - **PD-F3, good practice not recognised:** logging `reply.model` and `reply.usage` was not counted as AI call
   logging, so the report suggested adding it. Suggestion only, never part of the result. Fixed in 0.9.10.
