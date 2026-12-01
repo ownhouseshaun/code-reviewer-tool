@@ -63,7 +63,8 @@ of realistic, complex test applications written for the purpose: a **bad** versi
 must catch every one at the right severity) and a **good** version with every flaw fixed (the tool must report
 nothing at MEDIUM or above), each with an answer key.
 - [~] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded
-- [ ] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4
+- [x] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4 (0.9.7)
+- [ ] 1.V.2a Fix what test pair 1 found — remaining: D5 (npm-audit not run when npm not in Docker image), D6 (scanner that applies but cannot run makes result Incomplete, not silently NOT RUN)
 - [ ] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
 - [ ] 1.V.4 Comparison with free tools and public benchmarks on the same test pairs and benchmark projects
 - [ ] 1.V.5 Every test pair re-run automatically on every change: good stays clean, bad stays fully caught

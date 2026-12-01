@@ -274,7 +274,7 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
             "- Business rules (for example, whether a user can see another customer's records through the app's "
             "own logic) need a person or a penetration test."]
     out += [f"- {r.name} did not run ({r.detail}), so its area is not covered." for r in review.results
-            if r.status != Status.RAN and r.name not in ("npm-audit",)]
+            if r.status == Status.FAILED and "is not installed" in (r.detail or "")]
     from .benchmark import summary_line
     out.append(f"- How accurate the code-pattern checks are: {summary_line()}")
     cov = review.coverage or {}

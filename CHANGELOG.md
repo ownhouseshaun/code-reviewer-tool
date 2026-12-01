@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.7 (2026-12-01)
+- **F1** False alarm on AI token-count variables (`input_tokens`, `output_tokens`, `max_tokens`) in TF-PII-IN-LOGS
+  and TF-PII-IN-LOGS-JS: excluded via negative-lookahead metavariable-regex. Benchmark: 0 false alarms.
+- **D1** Deduplication used 10-line blocks; two findings for the same rule in the same file were merged if their
+  code happened to fall in the same block. Replaced with line-range overlap detection: findings are only merged when
+  their matched code actually overlaps.
+- **D2** pickle/yaml.load(unsafe)/shell=True with request data were rated MEDIUM/HIGH by Bandit because it cannot
+  see data flow. Added three TForge Semgrep rules (TF-PICKLE-FROM-REQUEST, TF-YAML-UNSAFE-FROM-REQUEST,
+  TF-SHELL-FROM-REQUEST) that detect these patterns directly and rate them BLOCKER. Bandit B301/B302/B506 and
+  B602(HIGH-confidence) are also escalated to BLOCKER: TForge never uses these calls safely.
+- **D3** TF-LOGIN-USER-ENUMERATION fired once per branch in a login block (up to 3 findings for 1 flaw).
+  Restructured to anchor on the first `if $U is None` branch only; fires exactly once per block.
+- **D4** Personal information accessed via `body.get('phone')` and similar `dict.get()` calls inside log/print
+  statements was not caught. New rule TF-PII-GET-IN-LOGS detects these patterns.
+- Benchmark updated: 32 of 32 planted flaws caught (was 28), 0 false alarms.
+
 ## 0.9.6 (2026-11-30)
 - Every review now runs twice on the same code, independently, and the two results are compared (1.V.6). Identical:
   "Consistency check: both runs identical (N findings)" on the progress log and both reports. Any difference (a
