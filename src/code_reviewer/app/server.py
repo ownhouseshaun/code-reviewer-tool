@@ -106,9 +106,10 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
     def page(name: str, request: Request, **ctx) -> HTMLResponse:
         user = current(request)
         ctx.setdefault("can_delete", mode == "desktop" or bool((user or {}).get("a")))
+        status_code = ctx.pop("status_code", 200)
         html = env.get_template(name).render(mode=mode, user=user, csrf=user["c"] if user else "",
                                              version=__version__, **ctx)
-        return HTMLResponse(html)
+        return HTMLResponse(html, status_code=status_code)
 
     def need_csrf(request: Request, token: str | None) -> dict:
         user = current(request)
@@ -201,7 +202,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             raise HTTPException(404, "No such project.")
         return project_page(request, proj, store.profile_text(pid), new=new, saved=saved)
 
-    def project_page(request: Request, proj: dict, text: str, new: int = 0, saved: int = 0):
+    def project_page(request: Request, proj: dict, text: str, new: int = 0, saved: int = 0, error: str = "",
+                     status_code: int = 200):
         from .jobs import profile_from_text
         problems = validate_profile_text(text)
         try:
@@ -211,7 +213,8 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         return page("project.html", request, project=proj, profile_text=text, runs=store.runs(proj["id"]),
                     problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
                     names={proj["id"]: proj["name"]}, tokens=git_tokens.status(), token_safe=token_safe(request),
-                    kept=held.for_project(proj["id"]), hold_minutes=HOLD_SECONDS // 60)
+                    kept=held.for_project(proj["id"]), hold_minutes=HOLD_SECONDS // 60, error=error,
+                    status_code=status_code)
 
     @app.post("/projects/{pid}/profile")
     def save_profile(request: Request, pid: str, profile_text: str = Form(...), csrf: str = Form(...)):
@@ -253,12 +256,15 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
                            access_token: str = Form("")):
         user = need_csrf(request, csrf)
         proj = store.project(pid)
+
+        def form_error(msg: str):  # shown on the project page, above the form, not as a bare error page
+            return project_page(request, proj, store.profile_text(pid), error=msg, status_code=400)
         token = access_token.strip() or None
         if token and not token_safe(request):
-            raise HTTPException(400, "Tokens can only be entered over HTTPS or on this computer (localhost).")
+            return form_error("Tokens can only be entered over HTTPS or on this computer (localhost).")
         if source == "zip":
             if not upload or not upload.filename:
-                raise HTTPException(400, "Choose a zip file.")
+                return form_error("Choose a zip file.")
             fd, tmp = tempfile.mkstemp(prefix="cr-upload-", suffix=".zip")
             size = 0
             try:
@@ -275,17 +281,17 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             try:
                 value = intake.check_git_url(repo_url)
             except intake.IntakeError as exc:
-                raise HTTPException(400, str(exc))
+                return form_error(str(exc))
             ref = repo_ref.strip() or None
             hid = held.keep(pid, "git", value + (f" (branch {ref})" if ref else ""), value=value, ref=ref, token=token)
         elif source == "folder" and mode == "desktop":
             try:
                 value = str(intake.check_folder(folder))
             except intake.IntakeError as exc:
-                raise HTTPException(400, str(exc))
+                return form_error(str(exc))
             hid = held.keep(pid, "folder", value, value=value)
         else:
-            raise HTTPException(400, "Choose where the code comes from.")
+            return form_error("Choose where the code comes from.")
         meta = held.get(hid)
         # Code that doesn't look like what this project reviewed before (e.g. ATLAS uploaded into Code Reviewer)
         # waits for the user to confirm, so a report never carries the wrong project's name by accident.

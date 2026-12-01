@@ -587,3 +587,59 @@ def test_switched_off_consistency_check_is_stated(tmp_path):
     main([str(FIXTURE), "--out", str(out), "--no-ai"])
     check = next(s for s in json.loads((out / "review.json").read_text())["scanners"] if s["name"] == "consistency-check")
     assert check["status"] == "NOT RUN" and "ran once" in check["detail"]
+
+
+def _f(rule, file="app.py", line=1, sev=Severity.HIGH, tool="x", category="security"):
+    from code_reviewer.models import Finding
+    return Finding(rule_id=rule, severity=sev, title=rule, file=file, line=line, tool=tool, category=category)
+
+
+def test_bandit_finding_about_a_different_flaw_on_a_nearby_line_is_kept():
+    """D7: a shell-command rule on line 58 must not hide Bandit's predictable-/tmp-file finding on the same line."""
+    from code_reviewer.engine import _merge_overlaps
+    semgrep = ScannerResult("semgrep", "", Status.RAN, "", [_f("TF-SHELL-FROM-REQUEST", line=58, sev=Severity.BLOCKER)])
+    bandit = ScannerResult("bandit", "", Status.RAN, "", [_f("BANDIT-B602", line=58), _f("BANDIT-B108", line=58, sev=Severity.MED)])
+    _merge_overlaps([semgrep, bandit])
+    assert [f.rule_id for f in bandit.findings] == ["BANDIT-B108"]
+
+
+def test_one_unprotected_route_is_one_finding():
+    """D9: the profile's sensitive-route rule and the general route rule report the same route once."""
+    from code_reviewer.engine import _merge_overlaps
+    semgrep = ScannerResult("semgrep", "", Status.RAN, "", [
+        _f("TF-PROJECT-ROUTE-NO-AUTH", "web/server.js", 12, Severity.BLOCKER),
+        _f("TF-JS-ROUTE-NO-AUTH", "web/server.js", 12, Severity.BLOCKER),
+        _f("TF-JS-ROUTE-NO-AUTH", "web/server.js", 30, Severity.BLOCKER)])
+    _merge_overlaps([semgrep])
+    assert sorted((f.rule_id, f.line) for f in semgrep.findings) == [
+        ("TF-JS-ROUTE-NO-AUTH", 30), ("TF-PROJECT-ROUTE-NO-AUTH", 12)]
+
+
+def test_same_vulnerable_library_from_two_tools_is_one_finding_at_the_stricter_severity():
+    """D10: pip-audit and Trivy both report requests; one finding remains, at the stricter of the two."""
+    from code_reviewer.engine import _merge_overlaps
+    pip = ScannerResult("pip-audit", "", Status.RAN, "", [
+        _f("DEP-VULN-requests", "requirements.txt", None, Severity.BLOCKER, "pip-audit", "dependencies"),
+        _f("DEP-VULN-flask", "requirements.txt", None, Severity.HIGH, "pip-audit", "dependencies")])
+    trivy = ScannerResult("trivy", "", Status.RAN, "", [
+        _f("DEP-requests@2.19.0", "requirements.txt", None, Severity.HIGH, "trivy", "dependencies"),
+        _f("DEP-lodash@4.17.15", "web/package-lock.json", None, Severity.HIGH, "trivy", "dependencies")])
+    _merge_overlaps([pip, trivy])
+    assert [f.rule_id for f in pip.findings] == ["DEP-VULN-flask"]
+    kept = next(f for f in trivy.findings if f.rule_id.startswith("DEP-requests"))
+    assert kept.severity == Severity.BLOCKER and kept.tool == "trivy+pip-audit" and "pip-audit" in kept.title
+    assert "merged" in pip.detail
+
+
+def test_secrets_check_runs_both_tools_and_keeps_what_either_finds(monkeypatch, tmp_path):
+    """D8: with gitleaks installed, detect-secrets still runs; a secret only one of them finds is reported."""
+    from code_reviewer.scanners import secrets
+    sc = secrets.SecretsScanner()
+    monkeypatch.setattr(secrets, "find_tool", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(sc, "_gitleaks", lambda root: ScannerResult("secrets", "", Status.RAN, "", [
+        _f("SECRET-aws", "app/config.py", 9, Severity.BLOCKER, "gitleaks", "secrets")]))
+    monkeypatch.setattr(sc, "_detect_secrets", lambda root: ScannerResult("secrets", "", Status.RAN, "", [
+        _f("SECRET-keyword", "app/config.py", 7, Severity.BLOCKER, "detect-secrets", "secrets"),
+        _f("SECRET-entropy", "app/config.py", 9, Severity.BLOCKER, "detect-secrets", "secrets")]))
+    result = sc.scan(tmp_path)
+    assert sorted((f.line, f.tool) for f in result.findings) == [(7, "detect-secrets"), (9, "gitleaks")]

@@ -15,6 +15,21 @@
 - **D4** Personal information accessed via `body.get('phone')` and similar `dict.get()` calls inside log/print
   statements was not caught. New rule TF-PII-GET-IN-LOGS detects these patterns.
 - Benchmark updated: 32 of 32 planted flaws caught (was 28), 0 false alarms.
+- **D5** npm is installed in the Docker image, so npm audit runs in the web app and the Docker command.
+- **D6** A check that applies to the project but whose tool is missing (npm audit with a package-lock.json and no
+  npm) makes the review Incomplete instead of showing a quiet NOT RUN.
+- Test pair 1, round 2 (web app in Docker, all scanners): good version Ready to release with 0 findings; bad version
+  28 of 40 caught fully. It found four more defects, fixed here:
+  - **D7** A Bandit finding was dropped whenever any TForge finding was within 3 lines, so a different flaw on a
+    nearby line disappeared (the predictable `/tmp` file next to the shell command). Bandit findings are now dropped
+    only when the nearby TForge rule reports the same flaw.
+  - **D8** With gitleaks installed, detect-secrets did not run, and secrets only detect-secrets recognises (a JWT
+    signing secret) were missed. Both now run and their findings are combined; the same secret is reported once.
+  - **D9** One unprotected route was reported twice (the profile's sensitive-route rule and the general rule).
+  - **D10** pip-audit, npm audit and Trivy reporting the same vulnerable library gave two findings. Now one, at the
+    stricter severity, naming every tool that reported it.
+  - Starting a review without choosing a zip shows the message on the project page, not a bare error page.
+- Version number is 0.9.7 everywhere (it still said 0.9.6).
 
 ## 0.9.6 (2026-11-30)
 - Every review now runs twice on the same code, independently, and the two results are compared (1.V.6). Identical:

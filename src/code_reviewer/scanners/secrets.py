@@ -1,4 +1,4 @@
-"""Committed passwords, keys and tokens. Gitleaks when installed (also scans git history), else detect-secrets."""
+"""Committed passwords, keys and tokens: gitleaks (also scans git history) and detect-secrets, both when installed."""
 
 from __future__ import annotations
 
@@ -31,14 +31,28 @@ class SecretsScanner(Scanner):
     covers = "Passwords, API keys and tokens committed to the code or its git history"
 
     def scan(self, root: Path) -> ScannerResult:
+        # Both run when both are installed: each misses secrets the other finds (gitleaks reads git history;
+        # detect-secrets catches high-entropy values gitleaks has no rule for). No single check is trusted alone.
+        parts = []
         if find_tool("gitleaks"):
-            return self._gitleaks(root)
+            parts.append(self._gitleaks(root))
         if find_tool("detect-secrets"):
-            r = self._detect_secrets(root)
-            note = "gitleaks not installed: used detect-secrets (current files only, no git history)"
-            r.detail = f"{note}; {r.detail}" if r.detail else note
-            return r
-        return ScannerResult(self.name, self.covers, Status.NOT_RUN, "neither gitleaks nor detect-secrets is installed")
+            parts.append(self._detect_secrets(root))
+        if not parts:
+            return ScannerResult(self.name, self.covers, Status.NOT_RUN,
+                                 "neither gitleaks nor detect-secrets is installed")
+        findings, seen = [], set()
+        for part in parts:
+            for f in part.findings:
+                if (f.file, f.line) not in seen:  # the same secret found by both: reported once
+                    seen.add((f.file, f.line))
+                    findings.append(f)
+        notes = [p.detail for p in parts if p.detail]
+        if not find_tool("gitleaks"):
+            notes.insert(0, "gitleaks not installed: used detect-secrets only (current files, no git history)")
+        elif not find_tool("detect-secrets"):
+            notes.insert(0, "detect-secrets not installed: used gitleaks only")
+        return ScannerResult(self.name, self.covers, Status.RAN, "; ".join(notes), findings)
 
     def _gitleaks(self, root: Path) -> ScannerResult:
         findings: list[Finding] = []
