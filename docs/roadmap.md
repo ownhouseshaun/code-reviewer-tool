@@ -119,7 +119,7 @@ nothing at MEDIUM or above), each with an answer key.
 
 ### 1.D Wider and deeper security
 - [ ] 1.D.1 Engine: Opengrep (follows data between functions); licence-checked community rules for the OWASP Top 10 (2025), bundled offline
-- [ ] 1.D.2 New TForge rules: SSRF, path traversal, open redirect, file upload, deserialization, prototype pollution, weak JWT, cookie flags, CSRF, unsafe YAML (each with planted flaw and safe look-alike)
+- [~] 1.D.2 New TForge rules: SSRF, path traversal, open redirect, file upload, deserialization, prototype pollution, weak JWT, cookie flags, CSRF, unsafe YAML (each with planted flaw and safe look-alike). Done in 0.9.9 for Python and JavaScript/TypeScript: SSRF, path traversal and upload file names, open redirect, deserialization (pickle, yaml, node-serialize), prototype pollution, JWT (alg none, decode without verify, no expiry), cookie flags, weak password hashing, account enumeration (JS), SQL in template strings, database passwords in connection addresses, Next.js source maps and browser-exposed secrets. Still to do: CSRF on form routes, upload type and size checks
 - [ ] 1.D.3 Framework-aware login and permission checks: Express, Hono, Fastify, Next.js, FastAPI, Flask, Django
 - [ ] 1.D.4 JavaScript package audit chosen by lock file (npm / pnpm / yarn); "Not applicable" vs NOT RUN
 - [ ] 1.D.5 OSV-Scanner as a second library check, including known malicious packages

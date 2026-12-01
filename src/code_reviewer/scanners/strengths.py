@@ -37,8 +37,9 @@ PRACTICES = [
              r"""(execute|query)\(\s*[f]?["'`][^"'`]*(\$\d|\?|%s|:\w+)[^"'`]*["'`]\s*,""", "db"),
     Practice("Login checks", "Routes are protected by login middleware.",
              "Put every non-public route behind authentication middleware, applied at the router level.",
-             r"(requireAuth|requireAdmin|isAuthenticated|authenticate|login_required|Depends\(get_current_user|"
-             r"@jwt_required|passport\.authenticate|verifyToken)", "web"),
+             r"(requireAuth|requireAdmin|requireSession|requireRole|isAuthenticated|authenticate|login_required|"
+             r"Depends\(get_current_user|@jwt_required|passport\.authenticate|verifyToken|getServerSession|"
+             r"LoginRequiredMixin|IsAuthenticated)", "web"),
     Practice("Secrets", "Secrets are read from the environment or a secret store, not written in the code.",
              "Read keys and passwords from environment variables or a secret store.",
              r"(os\.environ|os\.getenv|process\.env\.|import\.meta\.env\.|SecretManager|get_secret)", "always"),
@@ -92,7 +93,9 @@ PRACTICES = [
 ]
 
 RELEVANCE = {
-    "web": r"(app\.(get|post|put|delete|use)\(|@app\.(route|get|post)|express\(\)|FastAPI\(|Flask\(|router\.|st\.set_page_config|streamlit)",
+    "web": r"(app\.(get|post|put|delete|use)\(|@app\.(route|get|post)|express\(\)|FastAPI\(|Flask\(|router\.|st\.set_page_config|streamlit|"
+           r"from ['\"]next/server['\"]|export (async )?function (GET|POST|PUT|PATCH|DELETE)\b|new Hono\(|fastify\(|Fastify\(|"
+           r"django\.urls|urlpatterns)",
     "login": r"(?i)(password|login|sign[_-]?in|authenticate)",
     "ai": r"(anthropic|openai|openrouter|messages\.create|chat\.completions|generativeai|groq)",
     "db": r"(?i)(\.execute\(|\.query\(|cursor\(|SELECT\s|INSERT\s+INTO|psycopg|sqlite3|pg\.Pool|new Pool\(|mysql)",

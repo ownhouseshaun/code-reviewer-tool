@@ -52,6 +52,13 @@ This file is the answer key. It is kept outside both folders so it is never part
 - Minor, not fixed: Bandit's LOW "possible hard-coded password" repeats three secrets already reported as critical
   (`config.py:7, 10, 12`). LOW only; it never changes the result.
 
+**After the 0.9.9 checks (1.D.2), command line, 2026-12-01** (no Trivy or gitleaks, and no `.env` in the repository
+copy, so #1 and #2 are not measured here; the web app run confirms):
+- Newly caught: #15 (token without expiry, high), #16 (unverified token, `alg none`, critical), #19 (upload file
+  name used as the path, critical), #21 (SSRF, critical). Expected in the web app: **35 of 40 caught fully.**
+- Still missed: #20 (upload size and type limits), #25 (role checks: 1.D.3), #17, #18, #29 (business logic).
+- Good version: 0 findings.
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |

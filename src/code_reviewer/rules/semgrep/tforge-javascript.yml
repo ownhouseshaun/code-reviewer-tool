@@ -143,6 +143,44 @@ rules:
       why: The caller controls part of the SQL text and can read or change any data in the database.
       fix: Use placeholders ($1, ?) and pass values separately. Never run SQL text taken from a request.
 
+  - id: TF-JS-SQL-TEMPLATE
+    # Values pasted into SQL text with ${...}, wherever they come from: a helper function cannot see whether its
+    # caller passes request data, so the review cannot assume it does not.
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL built by pasting values into the text
+    patterns:
+      - pattern-either:
+          - pattern: $DB.query(`...${$X}...`)
+          - pattern: $DB.$queryRawUnsafe(`...${$X}...`, ...)
+          - pattern: $DB.$executeRawUnsafe(`...${$X}...`, ...)
+          - pattern: $DB.raw(`...${$X}...`)
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i)^(pool|client|db|conn|connection|database|pg|sql|knex|prisma|tx|trx)$
+    metadata:
+      tforge-severity: BLOCKER
+      report-as: TF-JS-SQL-STRING-BUILD
+      category: injection
+      why: If any pasted value comes from a user, they can read or change any data in the database.
+      fix: Use placeholders ($1, ?) and pass the values as the second argument.
+
+  - id: TF-JS-SQL-DYNAMIC-NAMES
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: SQL column or table names built at run time (values are parameterised)
+    patterns:
+      - pattern: $DB.query(`...${$X}...`, $PARAMS)
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i)^(pool|client|db|conn|connection|database|pg|sql|knex|tx|trx)$
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      why: The values are safe, but names built from a caller's data (for example the keys of a request body) change
+        the SQL itself and can update columns the caller must not touch.
+      fix: Check every name against a fixed allow-list of columns, or write one query per allowed field.
+
   - id: TF-JS-CORS-ANY-ORIGIN
     languages: [javascript, typescript]
     severity: WARNING
@@ -164,11 +202,14 @@ rules:
     severity: WARNING
     message: Auth token kept in localStorage
     patterns:
-      - pattern: localStorage.setItem($K, $V)
+      - pattern-either:
+          - pattern: localStorage.setItem($K, $V)
+          - pattern: localStorage.getItem($K)
       - metavariable-regex:
           metavariable: $K
           regex: (?i).*(token|jwt|auth|apikey|api_key|bearer|sid).*
     metadata:
+      once-per-file: true
       tforge-severity: MED
       category: authentication
       why: Any script on the page, including one injected through XSS, can read localStorage and steal the session.

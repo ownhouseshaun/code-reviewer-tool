@@ -1,6 +1,6 @@
 [project]
 name = "code-reviewer"
-version = "0.9.8"
+version = "0.9.9"
 description = "TForge code reviewer: security, data-protection and AI-governance checks for any project"
 readme = "README.md"
 requires-python = ">=3.14"

@@ -98,3 +98,11 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   caught as a secret but not as browser exposure), personal records sent to an AI provider (#29), dynamic SQL
   column names in JavaScript (#10), tokens read from `localStorage` (#37: only `setItem` is recognised).
 - Business logic (#18, #28): the known Stage 1 limit.
+
+**After the 0.9.9 fixes, command line, 2026-12-01** (same limits as above; the web app run confirms):
+- Bad version: Blocked: 16 critical, 32 high, 3 medium. **Caught 33 of 40 fully; 1 rated too low (#10: column
+  names built at run time are HIGH, the answer key says critical because the names come from the request body,
+  which the tool cannot see across files); 6 missed:** #4, #19, #25 (route, role and field protection: 1.D.3),
+  #29 (personal records sent to the AI provider: 1.E.2), #18, #28 (business logic).
+- Good version: Ready to release: **0 findings.** PD-F1 fixed.
+- Fixed: PD-F1, PD-D1 to PD-D6; #2, #3, #5, #9, #11 to #15, #17, #20 to #24, #27, #30, #34, #37 newly caught.

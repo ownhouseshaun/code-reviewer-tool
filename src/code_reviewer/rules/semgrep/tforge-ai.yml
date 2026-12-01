@@ -36,10 +36,17 @@ rules:
     message: Request data is written into the system prompt
     mode: taint
     pattern-sources:
-      - pattern-either:
-          - pattern: $REQ.body
-          - pattern: $REQ.query
-          - pattern: $REQ.params
+      - patterns:
+          - pattern-either:
+              - pattern: await $REQ.json()
+              - pattern: await $REQ.formData()
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request|c\.req)$
+      - pattern: $U.searchParams.get(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
