@@ -15,7 +15,8 @@ from code_reviewer.scanners.base import Scanner
 
 FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
-PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS"}  # report as their twin rule
+PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS",
+                 "TF-LOGIN-ENUMERATION-MESSAGE"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -35,6 +36,10 @@ PLANTED = {
     "TF-JS-WEAK-PASSWORD-HASH", "TF-JS-LOGIN-USER-ENUMERATION", "TF-NEXT-SOURCE-MAPS", "TF-NEXT-PUBLIC-SECRET",
     "TF-JWT-NO-VERIFY", "TF-JWT-NO-EXPIRY", "TF-COOKIE-NO-FLAGS", "TF-JS-SQL-DYNAMIC-NAMES", "TF-DB-URL-WITH-PASSWORD",
     "TF-JS-MASS-ASSIGNMENT",
+    "TF-DJANGO-FIELDS-ALL", "TF-INSECURE-RANDOM-TOKEN", "TF-DJANGO-CSRF-EXEMPT", "TF-XXE", "TF-SSTI",
+    "TF-TEMPLATE-SAFE", "TF-MARK-SAFE", "TF-UPLOAD-NO-VALIDATION", "TF-UPLOAD-READ-UNLIMITED",
+    "DJANGO-ALLOWED-HOSTS-ANY", "DJANGO-WEAK-PASSWORD-HASHER", "DJANGO-SESSION-COOKIE-SECURE-OFF",
+    "DJANGO-CORS-ALLOW-ALL", "DJANGO-DRF-OPEN-BY-DEFAULT", "DJANGO-MEDIA-UNDER-STATIC", "HYG-DOCKER-DEV-SERVER",
 }
 
 
@@ -747,3 +752,46 @@ def test_fastapi_login_middleware_covers_every_route_except_its_open_paths(tmp_p
     r = RoutesScanner().scan(tmp_path)
     assert {x["path"]: x["login"] for x in r.routes} == {"/projects": "middleware", "/healthz": "public by name"}
     assert r.findings == []
+
+
+EXPENSEDESK = Path(__file__).parent / "fixtures" / "expensedesk"
+
+
+def test_django_routes_and_settings_are_checked():
+    """Test pair 3 (ExpenseDesk) #3, #5-#9, #19, #25, #30: urls.py linked to the views' protection, and settings."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    r = RoutesScanner(["/reports/export", "/receipts"]).scan((EXPENSEDESK / "bad").resolve())
+    got = {(f.rule_id, f.severity.name, f.title.split(": ")[-1]) for f in r.findings if f.rule_id.startswith("ROUTE")}
+    assert got == {("ROUTE-NO-LOGIN", "HIGH", "ANY /claims/"),
+                   ("ROUTE-NO-ROLE-CHECK", "HIGH", "ANY /claims/:pk/approve/"),
+                   ("ROUTE-NO-ROLE-CHECK", "BLOCKER", "ANY /reports/export/")}
+    settings = {(f.rule_id, f.severity.name) for f in r.findings if f.rule_id.startswith("DJANGO")}
+    assert settings == {("DJANGO-ALLOWED-HOSTS-ANY", "MED"), ("DJANGO-WEAK-PASSWORD-HASHER", "HIGH"),
+                        ("DJANGO-SESSION-COOKIE-SECURE-OFF", "MED"), ("DJANGO-CSRF-COOKIE-SECURE-OFF", "MED"),
+                        ("DJANGO-CORS-ALLOW-ALL", "MED"), ("DJANGO-DRF-OPEN-BY-DEFAULT", "BLOCKER"),
+                        ("DJANGO-MEDIA-UNDER-STATIC", "HIGH")}
+
+
+def test_django_login_required_middleware_protects_every_route_except_marked_ones():
+    from code_reviewer.scanners.routes import RoutesScanner
+    r = RoutesScanner(["/reports/export", "/receipts"]).scan((EXPENSEDESK / "good").resolve())
+    assert r.findings == []
+    login = {x["path"]: x["login"] for x in r.routes}
+    assert login["/login/"] == "public (marked)" and login["/claims/"] == "middleware"
+
+
+def test_drf_without_default_permission_is_high(tmp_path):
+    from code_reviewer.scanners.routes import RoutesScanner
+    (tmp_path / "settings.py").write_text('INSTALLED_APPS = ["django.contrib.auth", "rest_framework"]\n')
+    got = [(f.rule_id, f.severity.name) for f in RoutesScanner().scan(tmp_path).findings]
+    assert got == [("DJANGO-DRF-OPEN-BY-DEFAULT", "HIGH")]
+
+
+def test_container_starting_a_development_server_is_reported(tmp_path):
+    from code_reviewer.scanners.hygiene import HygieneScanner
+    for cmd, bad in (('CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]', True),
+                     ('CMD ["uvicorn", "app:app", "--reload"]', True), ('CMD ["npm", "run", "dev"]', True),
+                     ('CMD ["gunicorn", "expensedesk.wsgi"]', False), ('CMD ["npm", "start"]', False)):
+        (tmp_path / "Dockerfile").write_text(f"FROM python:3.14-slim\nUSER app\n{cmd}\n")
+        ids = {f.rule_id for f in HygieneScanner().scan(tmp_path).findings}
+        assert ("HYG-DOCKER-DEV-SERVER" in ids) == bad, cmd

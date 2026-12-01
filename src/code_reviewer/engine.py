@@ -251,6 +251,8 @@ BANDIT_SAME_AS = {
     "B605": {"TF-SHELL-FROM-REQUEST", "TF-AI-OUTPUT-EXECUTED"},
     "B608": {"TF-SQL-STRING-BUILD", "TF-SQL-DYNAMIC-NAMES"},
     "B501": {"TF-REQUESTS-VERIFY-FALSE"}, "B201": {"TF-DEBUG-ENABLED"},
+    "B311": {"TF-INSECURE-RANDOM-TOKEN"}, "B308": {"TF-MARK-SAFE"}, "B703": {"TF-MARK-SAFE"},
+    "B320": {"TF-XXE"}, "B410": {"TF-XXE"},
 }
 _DEP_NAME = (re.compile(r"^DEP-VULN-(.+)$"), re.compile(r"^DEP-(.+)@"), re.compile(r"^NPM-(.+)$"))
 

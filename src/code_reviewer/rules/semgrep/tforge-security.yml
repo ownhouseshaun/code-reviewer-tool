@@ -227,6 +227,8 @@ rules:
       - pattern-either:
           - pattern: yaml.load($REQUEST.body(), Loader=yaml.Loader)
           - pattern: yaml.load(await $REQUEST.body(), Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.body, Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.body, Loader=yaml.FullLoader)
           - pattern: yaml.load($REQUEST.data, Loader=yaml.Loader)
           - pattern: yaml.load($REQUEST.get_data(...), Loader=yaml.Loader)
           - pattern: yaml.load($REQUEST.read(), Loader=yaml.Loader)

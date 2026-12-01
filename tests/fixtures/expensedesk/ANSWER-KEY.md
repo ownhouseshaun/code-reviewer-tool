@@ -73,6 +73,18 @@ in Docker is the official baseline):
 - Good version: Not ready yet: **2 high, both false alarms (ED-F1).**
 - Django is the weakest stack so far: its settings, forms, serializers and URL configuration have no rules yet.
 
+**Web app in Docker, code-reviewer 0.9.11, 2026-12-01 (official baseline):**
+- Bad version: Blocked: 13 critical, 18 high, 2 medium, 7 low. The full report was not kept, so it was not scored
+  flaw by flaw; the counts match the command-line run plus Trivy and gitleaks.
+- Good version: Not ready yet: **2 high, both false alarms (ED-F1)**, the same open redirects as the command line.
+
+**After the 0.9.12 fixes, command line, 2026-12-01:**
+- Bad version: Blocked: 15 critical, 35 high, 2 medium, 5 low. **Caught 36 of 40 fully, at the right severity or
+  higher; 0 partly; 0 too low; 4 missed, all business logic (#14, #20, #26, #28).** #3 and #16 are high rather than
+  medium, because the profile says the app is internet-facing.
+- Good version: **0 at medium or above** (5 low: notes on the good version's libraries and code).
+- Fixed: ED-F1, ED-D1 to ED-D12. The web app run should confirm this.
+
 ## What the test found wrong in the tool
 
 - **ED-F1, false alarms (good version):** open redirect reported for `HttpResponseRedirect(f"/claims/{claim.pk}/")`

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.12 (2026-12-01)
+- **Django (1.D.3 finished for Django):** the route check reads `urls.py` and links every route to its view:
+  `LoginRequiredMiddleware` with `@login_not_required` exceptions, `@login_required`, `@permission_required`,
+  `@user_passes_test`, `@staff_member_required`, the login and permission mixins, and REST framework routers.
+  Approval routes (`approve`, `grant`) now need a role check like admin routes. A route with no login check in an
+  internet-facing project that holds personal information is critical.
+- **Django security settings:** `ALLOWED_HOSTS = ["*"]`, a weak first password hasher (MD5, SHA1), session or CSRF
+  cookies without Secure, CORS open to every origin, REST framework open by default (`AllowAny`, critical; no default
+  set, high), uploads stored under the public static folder.
+- **New code rules (1.D.2 finished), each with a planted flaw and a safe look-alike (benchmark 66 of 66, 0 false
+  alarms):** `fields = "__all__"` on forms and serializers (mass assignment); login messages that say an account
+  does not exist, in any code shape; the `random` module used for tokens; `@csrf_exempt`; XML external entities;
+  server-side template injection; `|safe`, autoescape off and `mark_safe` (XSS); upload fields without type
+  validators; uploads read into memory with no size limit.
+- A container that starts a development server (`runserver`, `flask run`, `--reload`, `next dev`, `nodemon`) is
+  reported (high).
+- Fixed false alarms and double counts found by test pair 3: an open redirect reported for a fixed same-site path
+  and for a `next` value already checked with `url_has_allowed_host_and_scheme` (ED-F1); one path traversal counted
+  twice through `FileResponse(open(...))` (ED-D12). Django's `request.body` is recognised by the unsafe YAML rule.
+- **Test pair 3: ExpenseDesk (Django and REST framework), 40 planted flaws, written before the tool was run on it.**
+  Bad: 17 of 40 caught on 0.9.11, **36 of 40** now (the 4 left are business logic). Good: 2 false alarms on 0.9.11,
+  0 now. Claims Portal #20 (upload size limit) is newly caught. PayDesk and this tool's own review: still clean.
+
 ## 0.9.11 (2026-12-01)
 - **Login and role checks on every route (1.D.3, first part).** A new check lists every route the project exposes,
   for Next.js (route handlers, `middleware.ts` / `proxy.ts` matchers and their public paths), FastAPI (route and

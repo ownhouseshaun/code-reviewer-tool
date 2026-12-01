@@ -26,7 +26,7 @@ PUBLIC_NAME = re.compile(
     r"(?i)(^|/)(login|logout|signin|sign-in|signout|signup|sign-up|register|password-reset|reset-password|"
     r"forgot(-password)?|callback|oauth|health|healthz|status|webhooks?|public|ping|robots\.txt|favicon\.ico|"
     r"sitemap\.xml)(/|$)")
-SENSITIVE_NAME = re.compile(r"(?i)(^|/)(admin|export|internal|debug|backup|secrets?|keys?)(/|$)")
+SENSITIVE_NAME = re.compile(r"(?i)(^|/)(admin|export|internal|debug|backup|secrets?|keys?|approve|approval|grant)(/|$)")
 # A helper is a role check only if its own body compares a role (calling another helper is not enough).
 ROLE_COMPARE = re.compile(r"(\.role\s*(===|!==|==|!=)|\[['\"]role['\"]\]\s*(==|!=|\bin\b)|\brole\s+(not\s+)?in\b|"
                           r"roles?\.includes\(|\.includes\([\w.]*\.role\b)")
@@ -61,6 +61,7 @@ def summarise(routes: list[dict]) -> str:
     if not routes:
         return "no routes recognised"
     counts = {s: sum(1 for x in routes if x["login"] == s) for s in ("middleware", "in handler", "public by name", "none found")}
+    counts["public by name"] += sum(1 for x in routes if x["login"] == "public (marked)")
     return (f"{len(routes)} route(s): {counts['middleware']} covered by login middleware, {counts['in handler']} checked "
             f"in the handler, {counts['public by name']} public by name, {counts['none found']} with no login check found")
 
@@ -86,7 +87,8 @@ class Middleware:
 
 class RoutesScanner(Scanner):
     name = "routes"
-    covers = "Every route and whether it requires a login and, for admin routes, a role (Next.js, FastAPI, Flask, Express)"
+    covers = ("Every route and whether it requires a login and, for admin routes, a role (Next.js, FastAPI, Flask, "
+              "Express, Django), and Django security settings")
 
     def __init__(self, sensitive_routes: list[str] | None = None):
         self.sensitive = [s.strip().rstrip("/") for s in (sensitive_routes or []) if s.strip().strip("/")]
@@ -116,6 +118,11 @@ class RoutesScanner(Scanner):
             if re.fullmatch(r"(src/)?(middleware|proxy)\.(ts|js|mjs)", r):
                 middleware = Middleware(p, t, r)
         routes: list[dict] = []
+        django_findings: list[Finding] = []
+        if any(re.search(r"^(urlpatterns|INSTALLED_APPS)\s*=", t, re.M) for p, t in texts.items() if p.suffix == ".py"):
+            from .django_routes import django_routes
+            d_routes, django_findings = django_routes(root, texts, self.role_re)
+            routes += d_routes
         for p, t in texts.items():
             r = rel(root, p)
             routes += self._next_routes(r, t, middleware)
@@ -123,7 +130,7 @@ class RoutesScanner(Scanner):
                 routes += self._python_routes(r, t)
             elif p.suffix in JS_SUFFIXES:
                 routes += self._express_routes(r, t)
-        findings = self._findings(routes, middleware)
+        findings = self._findings(routes, middleware) + django_findings
         result = ScannerResult(self.name, self.covers, Status.RAN, summarise(routes), findings)
         result.routes = sorted(routes, key=lambda x: (x["path"], x["method"]))
         return result
@@ -225,7 +232,8 @@ class RoutesScanner(Scanner):
         for x in routes:
             admin_type, by_profile = self._is_sensitive(x["path"])
             where = f"{x['method']} {x['path']}"
-            if x["login"] == "none found" and x["framework"] != "Express":   # Express: the Semgrep route rules
+            if x["login"] == "none found" and x["framework"] not in ("Express", "Django REST framework"):
+                # Express: the Semgrep route rules; REST framework: the settings check reports the API default
                 out.append(Finding(
                     "ROUTE-NO-LOGIN", Severity.BLOCKER if admin_type or by_profile else Severity.HIGH,
                     f"Route has no login check: {where}", x["file"], x["line"], "built-in", evidence=where,

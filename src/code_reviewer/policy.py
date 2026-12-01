@@ -75,6 +75,14 @@ def apply(results: list[ScannerResult], prof) -> list[str]:
         applied.append(f"Holds {', '.join(sensitive)}: {n} privacy or data-sharing finding(s) raised from MED to HIGH"
                        if n else f"Holds {', '.join(sensitive)}: no medium-level privacy findings needed raising")
 
+    # 2b. A route anyone on the internet can call, in a project that holds personal information: the data is open.
+    if prof.internet_facing and sensitive:
+        n = sum(_raise(f, Severity.BLOCKER, "anyone on the internet can call this route and the project holds "
+                       + ", ".join(sensitive)) for f in findings if f.rule_id == "ROUTE-NO-LOGIN")
+        if n:
+            applied.append(f"Internet-facing with {', '.join(sensitive)}: {n} route(s) with no login check raised to "
+                           "BLOCKER")
+
     # 3. Card payments: a card number anywhere in the code is a PCI DSS breach in itself.
     if prof.data.get("card_payments"):
         n = sum(_raise(f, Severity.BLOCKER, "the project takes card payments (PCI DSS)")

@@ -142,9 +142,21 @@ class HygieneScanner(Scanner):
                         "HYG-DOCKER-ROOT", Severity.MED, "Container runs as root", rel(root, p), None, "built-in",
                         why="If the app is broken into, the attacker gets root inside the container.",
                         fix="Add a non-root user and a `USER` line near the end.", category="configuration"))
+                cmds = [(i, ln) for i, ln in enumerate(text.splitlines(), 1) if re.match(r"\s*(CMD|ENTRYPOINT)\b", ln, re.I)]
+                if cmds and DEV_SERVER.search(cmds[-1][1]):
+                    f.append(Finding(
+                        "HYG-DOCKER-DEV-SERVER", Severity.HIGH, "Container starts the development server",
+                        rel(root, p), cmds[-1][0], "built-in", evidence=cmds[-1][1].strip()[:80],
+                        why="Development servers (Django runserver, flask run, --reload, next dev, nodemon) are not "
+                            "built for real traffic: they are slow, can show debug pages and reload code, and their "
+                            "authors say never to use them in production.",
+                        fix="Start a production server (gunicorn or uvicorn without --reload, next start, node).",
+                        category="configuration", regulations=["ISO27001-A.8.9"]))
         return ScannerResult(self.name, self.covers, Status.RAN, "", f)
 
 
+DEV_SERVER = re.compile(r"(?i)\brunserver\b|flask[\"',\s]+run\b|--reload\b|\bnext[\"',\s]+dev\b|"
+                        r"\bnpm[\"',\s]+run[\"',\s]+dev\b|\bnodemon\b|\bvite[\"',\s]*$")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
 SAFE_EMAIL_DOMAIN = re.compile(r"(?i)@([\w-]+\.)*(example\.(com|org|net)|test|invalid|localhost|example)$|"
                                r"@(noreply|no-reply)\.|@users\.noreply\.github\.com$")

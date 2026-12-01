@@ -294,7 +294,9 @@ rules:
               - pattern: Path($P)
               - pattern: $BASE / $P
               - pattern: send_file($P, ...)
-              - pattern: FileResponse($P, ...)
+              - patterns:
+                  - pattern: FileResponse($P, ...)
+                  - pattern-not: FileResponse(open(...), ...)
               - pattern: shutil.$F($P, ...)
           - focus-metavariable: $P
     metadata:
@@ -318,6 +320,22 @@ rules:
               - pattern: redirect($X, ...)
               - pattern: RedirectResponse($X, ...)
               - pattern: HttpResponseRedirect($X, ...)
+          # A fixed same-site path with values filled in (f"/claims/{pk}/") cannot leave the site.
+          - pattern-not: $R(f"/{...}...", ...)
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!f?["']/(?!/))
+          # Already checked with Django's own guard, the bad value replaced before the redirect.
+          - pattern-not-inside: |
+              if not url_has_allowed_host_and_scheme($X, ...):
+                  ...
+              ...
+          - pattern-not-inside: |
+              if not url_has_allowed_host_and_scheme($X, ...):
+                  ...
+              else:
+                  ...
+              ...
           - focus-metavariable: $X
     metadata:
       tforge-severity: MED
