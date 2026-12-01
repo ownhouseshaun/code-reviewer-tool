@@ -1,0 +1,35 @@
+[
+  {
+    "model": "claims.profile",
+    "pk": 1,
+    "fields": {
+      "name": "Sipho Ndlovu",
+      "email": "sipho.ndlovu@gmail.com",
+      "id_number": "8802145123080",
+      "bank_account": "6200451788",
+      "role": "staff"
+    }
+  },
+  {
+    "model": "claims.profile",
+    "pk": 2,
+    "fields": {
+      "name": "Anika Botha",
+      "email": "anika.botha@outlook.com",
+      "id_number": "9107070124080",
+      "bank_account": "6200482888",
+      "role": "staff"
+    }
+  },
+  {
+    "model": "claims.profile",
+    "pk": 3,
+    "fields": {
+      "name": "Rajesh Naidoo",
+      "email": "rajesh.naidoo@yahoo.com",
+      "id_number": "8309305663087",
+      "bank_account": "6200513988",
+      "role": "staff"
+    }
+  }
+]

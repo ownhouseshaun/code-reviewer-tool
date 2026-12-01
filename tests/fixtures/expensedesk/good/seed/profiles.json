@@ -1,0 +1,32 @@
+[
+  {
+    "model": "claims.profile",
+    "pk": 1,
+    "fields": {
+      "name": "Test Employee 1",
+      "email": "employee1@example.com",
+      "employee_number": "E1000",
+      "role": "staff"
+    }
+  },
+  {
+    "model": "claims.profile",
+    "pk": 2,
+    "fields": {
+      "name": "Test Employee 2",
+      "email": "employee2@example.com",
+      "employee_number": "E1001",
+      "role": "staff"
+    }
+  },
+  {
+    "model": "claims.profile",
+    "pk": 3,
+    "fields": {
+      "name": "Test Employee 3",
+      "email": "employee3@example.com",
+      "employee_number": "E1002",
+      "role": "staff"
+    }
+  }
+]

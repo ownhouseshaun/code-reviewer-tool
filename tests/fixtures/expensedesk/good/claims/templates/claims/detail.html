@@ -1,0 +1,6 @@
+<h1>Claim {{ claim.pk }}</h1>
+<p>Amount: R{{ claim.amount }}</p>
+<div class="description">{{ claim.description }}</div>
+{% if perms.claims.approve_claim %}
+<form method="post" action="approve/">{% csrf_token %}<button>Approve</button></form>
+{% endif %}
