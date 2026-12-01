@@ -125,6 +125,7 @@ PLACEHOLDERS = re.compile(r"(?i)^(bad|fake|dummy|test|example|sample|changeme|pl
 
 
 SEQUENCES = ("a1b2c3", "abc123", "123456", "abcdef", "xxxxxx", "000000", "111111", "deadbeef", "changeme",
+             "change-me", "change_me", "replace-me", "replace_me",
              "example", "placeholder", "your_", "your-", "dummy", "fake", "sample", "redacted")
 
 
@@ -154,6 +155,11 @@ def _false_positive(path: Path, item: dict, line: str) -> str:
             return f"placeholder value {values[0]!r}"
         if values and all(len(v.split()) >= 4 for v in values):
             return "the value is a sentence of text, not a credential"
+    if kind == "Basic Auth Credentials":
+        # user:password@host in a connection address: only the password part decides (change-me in .env.example).
+        pw = re.search(r"://[^:/\s'\"@]+:([^@\s'\"]+)@", line)
+        if pw and any(s in pw.group(1).lower() for s in SEQUENCES):
+            return f"placeholder password {pw.group(1)!r} in a connection address"
     return ""
 
 

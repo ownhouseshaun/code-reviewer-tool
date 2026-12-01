@@ -268,6 +268,21 @@ def _merge_overlaps(results: list[ScannerResult]) -> None:
             r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT
                           and not any(rule in BANDIT_SAME_AS.get(f.rule_id.removeprefix("BANDIT-"), ())
                                       and f.file == fl and abs((f.line or 0) - ln) <= 3 for rule, fl, ln in tf)]
+    # A key exposed through NEXT_PUBLIC_ and also found by the secret scanners is one flaw: keep the secret finding
+    # (it is critical either way) and say it is also published to every browser.
+    exposed = {(f.file, f.line) for r in results if r.name == "semgrep" for f in r.findings
+               if f.rule_id == "TF-NEXT-PUBLIC-SECRET"}
+    secret_lines = set()
+    for r in results:
+        if r.name == "secrets":
+            for f in r.findings:
+                if (f.file, f.line) in exposed:
+                    secret_lines.add((f.file, f.line))
+                    f.title += " (also published to every browser through NEXT_PUBLIC_)"
+    for r in results:
+        if r.name == "semgrep":
+            r.findings = [f for f in r.findings
+                          if not (f.rule_id == "TF-NEXT-PUBLIC-SECRET" and (f.file, f.line) in secret_lines)]
     # The profile's sensitive-route rule and the general route rule report the same unprotected route.
     project_routes = {(fl, ln) for rule, fl, ln in tf if rule == "TF-PROJECT-ROUTE-NO-AUTH"}
     for r in results:

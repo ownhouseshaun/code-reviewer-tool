@@ -15,7 +15,7 @@ from code_reviewer.scanners.base import Scanner
 
 FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
-PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST"}  # report as their twin rule
+PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -29,6 +29,11 @@ PLANTED = {
     "TF-PICKLE-FROM-REQUEST", "TF-YAML-UNSAFE-FROM-REQUEST", "TF-SHELL-FROM-REQUEST",
     "DATA-AI-BROKER", "TF-JS-ROUTE-NO-AUTH", "TF-TELEMETRY-SDK",
     "DATA-MULTIPLE-AI-PROVIDERS",
+    "TF-JS-SSRF", "TF-JS-PATH-TRAVERSAL", "TF-JS-OPEN-REDIRECT", "TF-JS-PROTOTYPE-POLLUTION", "TF-JS-UNSAFE-DESERIALIZE",
+    "TF-SSRF", "TF-PATH-TRAVERSAL", "TF-OPEN-REDIRECT",
+    "TF-JS-JWT-ALG-NONE", "TF-JS-JWT-DECODE-AS-AUTH", "TF-JS-JWT-NO-EXPIRY", "TF-JS-COOKIE-NO-FLAGS",
+    "TF-JS-WEAK-PASSWORD-HASH", "TF-JS-LOGIN-USER-ENUMERATION", "TF-NEXT-SOURCE-MAPS", "TF-NEXT-PUBLIC-SECRET",
+    "TF-JWT-NO-VERIFY", "TF-JWT-NO-EXPIRY", "TF-COOKIE-NO-FLAGS", "TF-JS-SQL-DYNAMIC-NAMES", "TF-DB-URL-WITH-PASSWORD",
 }
 
 
@@ -658,3 +663,19 @@ def test_summary_counts_merged_findings_for_every_tool_that_found_them():
     text = summary.write(Review("x", "y", "z", [pip, trivy]), False, [], None, Severity.MED)
     row = next(line for line in text.splitlines() if line.startswith("| Known security holes in Python libraries"))
     assert "Passed: nothing found" not in row and "1 issue found" in row
+
+
+def test_placeholder_password_in_a_connection_address_is_set_aside(tmp_path):
+    """PD-F1: postgres://user:change-me@localhost in .env.example is a template, not a leaked password."""
+    from code_reviewer.scanners.secrets import _false_positive
+    item = {"type": "Basic Auth Credentials", "line_number": 1}
+    assert _false_positive(tmp_path / ".env.example", item, "DATABASE_URL=postgres://app:change-me@localhost:5432/app")
+    real = "DATABASE_URL=postgres://app:" + "Kq7-real-9xZ" + "@db:5432/app"   # built here so this file holds no credential
+    assert not _false_positive(tmp_path / ".env", item, real)
+
+
+def test_next_js_route_handlers_count_as_a_web_app(tmp_path):
+    """PD-D1: an internet-facing Next.js app must be checked for security headers and rate limiting."""
+    from code_reviewer.scanners.strengths import RELEVANCE
+    code = "import { NextResponse } from 'next/server';\nexport async function POST(req: Request) {}\n"
+    assert re.search(RELEVANCE["web"], code)

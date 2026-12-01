@@ -1,0 +1,223 @@
+# Login, sessions and tokens (1.D.2): forged and non-expiring tokens, cookie flags, weak password hashing,
+# account enumeration, and Next.js settings that publish secrets or source code.
+rules:
+  # ---------------------------------------------------------------- JavaScript / TypeScript
+  - id: TF-JS-JWT-ALG-NONE
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Token check accepts unsigned tokens (alg "none")
+    pattern: '$J.verify($T, $K, {..., algorithms: [..., "none", ...], ...})'
+    metadata:
+      tforge-severity: BLOCKER
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A token with alg "none" has no signature, so anyone can write one that says they are any user, including
+        an admin.
+      fix: List only the algorithm you sign with (algorithms ['HS256'] or ['RS256']).
+
+  - id: TF-JS-JWT-DECODE-AS-AUTH
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Token read with decode, which does not check the signature
+    pattern-either:
+      - patterns:
+          - pattern: $J.decode(...)
+          - metavariable-regex:
+              metavariable: $J
+              regex: ^(jwt|jsonwebtoken|JWT)$
+      - pattern: decodeJwt(...)
+    metadata:
+      tforge-severity: BLOCKER
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: decode only reads the token; it does not check who signed it. Anyone can write a token saying they are
+        another user and it will be accepted wherever this result decides who the caller is.
+      fix: Use verify (jsonwebtoken) or jwtVerify (jose) with the algorithm, audience and expiry checked.
+
+  - id: TF-JS-JWT-NO-EXPIRY
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Login token issued without an expiry
+    patterns:
+      - pattern-either:
+          - pattern: $J.sign({...}, $K)
+          - pattern: $J.sign({...}, $K, {...})
+      - metavariable-regex:
+          metavariable: $J
+          regex: ^(jwt|jsonwebtoken|JWT)$
+      - pattern-not: '$J.sign({..., exp: $E, ...}, ...)'
+      - pattern-not: '$J.sign($P, $K, {..., expiresIn: $E, ...})'
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A stolen token works for ever, and logging out or changing the password does not end the session.
+      fix: Set a short expiry (expiresIn '30m'), an audience, and check both when verifying.
+
+  - id: TF-JS-COOKIE-NO-FLAGS
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Session cookie set without HttpOnly or Secure
+    # Missing httpOnly, missing secure, or secure false. secure: <setting> (e.g. production only) is not flagged.
+    patterns:
+      - pattern-either:
+          - pattern: $R.cookies.set($N, $V)
+          - pattern: $R.cookie($N, $V)
+          - patterns:
+              - pattern-either:
+                  - pattern: $R.cookies.set($N, $V, $O)
+                  - pattern: $R.cookie($N, $V, $O)
+              - pattern-not: '$R.cookies.set($N, $V, {..., httpOnly: true, ...})'
+              - pattern-not: '$R.cookie($N, $V, {..., httpOnly: true, ...})'
+          - patterns:
+              - pattern-either:
+                  - pattern: $R.cookies.set($N, $V, $O)
+                  - pattern: $R.cookie($N, $V, $O)
+              - pattern-not: '$R.cookies.set($N, $V, {..., secure: $S, ...})'
+              - pattern-not: '$R.cookie($N, $V, {..., secure: $S, ...})'
+          - pattern: '$R.cookies.set($N, $V, {..., secure: false, ...})'
+          - pattern: '$R.cookie($N, $V, {..., secure: false, ...})'
+      - metavariable-regex:
+          metavariable: $N
+          regex: (?i)^['"`].*(session|token|auth|jwt|sid|login).*['"`]$
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: Without HttpOnly any script on the page (including injected script) can read the session; without Secure
+        it is sent over plain http, where anyone on the network can copy it.
+      fix: Set httpOnly true, secure true and sameSite 'strict' (or 'lax'), with a maxAge.
+
+  - id: TF-JS-WEAK-PASSWORD-HASH
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Password hashed with a fast hash (MD5 / SHA)
+    patterns:
+      - pattern-either:
+          - pattern: crypto.createHash($A).update($P)
+          - pattern: createHash($A).update($P)
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?i)^['"`](md5|sha1|sha-1|sha256|sha-256|sha512)['"`]$
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i).*(pass|pwd).*
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      regulations: [POPIA-19, ISO27001-A.8.24]
+      why: Fast hashes can be guessed billions of times a second, so a leaked table gives away most passwords.
+      fix: Use bcrypt, argon2 or scrypt with a per-password salt.
+
+  - id: TF-JS-LOGIN-USER-ENUMERATION
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Login says whether an account exists
+    pattern-regex: (?i)['"`](no account (with|for|found)[^'"`]*|no such (user|account)|user not found|unknown (user|email|account)|email (address )?not (found|registered)|account (does not|doesn't) exist)['"`]
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A different message for "no such account" lets anyone find out which people have accounts, the first step
+        in password guessing and phishing.
+      fix: Show one message for every failure ("Incorrect email or password") and log the reason server-side.
+
+  - id: TF-NEXT-SOURCE-MAPS
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Production source maps published to every visitor
+    pattern-regex: productionBrowserSourceMaps\s*:\s*true
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: Source maps give anyone the original front-end source, including comments, internal endpoints and logic
+        that makes attacks easier to plan, and TForge code leaves the company.
+      fix: Remove productionBrowserSourceMaps (it is off by default), or upload source maps only to your error tracker.
+
+  - id: TF-NEXT-PUBLIC-SECRET
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A secret is exposed to every browser (NEXT_PUBLIC_ / VITE_ / REACT_APP_)
+    patterns:
+      - pattern-regex: \b(NEXT_PUBLIC|VITE|REACT_APP)_\w*(SECRET|PRIVATE|PASSWORD|KEY|TOKEN|SERVICE_ROLE)\b
+      - pattern-not-regex: \b(NEXT_PUBLIC|VITE|REACT_APP)_\w*(PUBLISHABLE|ANON|SITE_KEY|PUBLIC_KEY)\w*
+    metadata:
+      tforge-severity: BLOCKER
+      category: secrets
+      regulations: [POPIA-19, ISO27001-A.5.17]
+      why: Variables with these prefixes are copied into the JavaScript every visitor downloads, so the key is public
+        the moment the site is deployed, whether or not its value is written in the code.
+      fix: Keep the key on the server only (no prefix), call the outside service from an API route, and rotate the key.
+
+  # ---------------------------------------------------------------- Python
+  - id: TF-JWT-NO-VERIFY
+    languages: [python]
+    severity: ERROR
+    message: Token check accepts unsigned or unverified tokens
+    pattern-either:
+      - pattern: 'jwt.decode(..., algorithms=[..., "none", ...], ...)'
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: 'jwt.decode(..., verify=False, ...)'
+    metadata:
+      tforge-severity: BLOCKER
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: An unsigned or unverified token can be written by anyone, saying they are any user, including an admin.
+      fix: Verify the signature with only the algorithm you sign with, and require exp, sub and aud.
+
+  - id: TF-JWT-NO-EXPIRY
+    languages: [python]
+    severity: WARNING
+    message: Login token issued without an expiry
+    patterns:
+      - pattern: 'jwt.encode({...}, ...)'
+      - pattern-not: 'jwt.encode({..., "exp": $E, ...}, ...)'
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A stolen token works for ever, and logging out or changing the password does not end the session.
+      fix: Add "exp" (for example 30 minutes) and "aud", and require both when decoding.
+
+  - id: TF-COOKIE-NO-FLAGS
+    languages: [python]
+    severity: WARNING
+    message: Session cookie set without HttpOnly or Secure
+    # Missing httponly, missing secure, or secure=False. secure=<setting> (off only for plain-http localhost) is a
+    # deliberate choice and is not flagged.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $R.set_cookie($N, ...)
+              - pattern-not: $R.set_cookie(..., httponly=True, ...)
+          - patterns:
+              - pattern: $R.set_cookie($N, ...)
+              - pattern-not: $R.set_cookie(..., secure=$S, ...)
+          - pattern: $R.set_cookie($N, ..., secure=False, ...)
+      - metavariable-regex:
+          metavariable: $N
+          regex: (?i)^['"].*(session|token|auth|jwt|sid|login).*['"]$
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: Without HttpOnly any script on the page can read the session; without Secure it is sent over plain http.
+      fix: Pass httponly=True, secure=True and samesite="strict" (or "lax").
+
+  # ---------------------------------------------------------------- Both
+  - id: TF-DB-URL-WITH-PASSWORD
+    languages: [python, javascript, typescript]
+    severity: ERROR
+    message: Database password written in a connection address in the code
+    patterns:
+      - pattern-regex: (?i)\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp|mssql|sqlserver)://[^:/\s'"`@]+:[^@\s'"`]{4,}@
+      - pattern-not-regex: (?i)://[^:/\s'"`@]+:(change-?me|changeme|password|secret|example|placeholder|xxx+|\*+|<[^>]+>|\$\{[^}]+\}|\{[^}]+\})@
+    metadata:
+      tforge-severity: BLOCKER
+      category: secrets
+      regulations: [POPIA-19, ISO27001-A.5.17]
+      why: Anyone with a copy of the code, or any old copy of it, has the database password. A fallback address in
+        code (used when DATABASE_URL is missing) is used whenever the setting is missing, often in production.
+      fix: Read the whole address from the environment or a secret store, fail at start-up if it is missing, and
+        rotate the password.

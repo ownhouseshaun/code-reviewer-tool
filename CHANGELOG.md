@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.9 (2026-12-01)
+- **New checks (1.D.2), Python and JavaScript/TypeScript, each with a planted flaw and a safe look-alike in the
+  benchmark (now 55 of 55 caught, 0 false alarms):** SSRF (the server fetching a URL from the request, unless the
+  host is checked against an allow-list first); path traversal, including upload file names used as paths; open
+  redirects; node-serialize `unserialize`; prototype pollution (`_.merge` of request data); JWTs that accept
+  `alg: none`, are read with `decode` (no signature check) or never expire; session cookies without HttpOnly or
+  Secure; passwords hashed with MD5/SHA; login messages that reveal whether an account exists (JS); SQL built with
+  `${...}` in template strings and SQL column names built at run time (JS); database passwords in connection
+  addresses in code; Next.js production source maps; secrets exposed to browsers through `NEXT_PUBLIC_`, `VITE_` or
+  `REACT_APP_`.
+- Test pair 2 (PayDesk, TypeScript/Next.js) defects fixed:
+  - **PD-F1** A placeholder password in a connection address in `.env.example` (`change-me`) was a critical
+    "committed secret". Placeholder passwords in connection addresses are now set aside and listed, like other
+    obvious placeholders.
+  - **PD-D1** Next.js, Hono, Fastify and Django projects are recognised as web apps, so internet-facing projects are
+    checked for security headers and rate limiting (only Express, Flask and FastAPI were before).
+  - **PD-D2** SQL built with `${...}` in a helper function is caught, not only when request data is visible.
+  - **PD-D3** Request data read with `await req.json()` (Next.js) and written into the AI system prompt is caught.
+  - **PD-D4** Personal fields inside a logged object (`console.info('x', { email })`) are caught.
+  - **PD-D5** A telemetry SDK, and tokens kept in `localStorage`, are reported once per file, not once per line.
+  - **PD-D6** `unserialize` on request data is reported itself, not only through the vulnerable library.
+- Tokens read from `localStorage` (not only written there) are reported.
+- Test pair 1 and 2 re-measured on the command line (Trivy and gitleaks not installed): PayDesk bad 33 of 40 caught
+  fully (was 14), Claims Portal four more caught (#15, #16, #19, #21); both good versions 0 findings.
+
 ## 0.9.8 (2026-12-01)
 - **D11** The summary said "Passed: nothing found" for pip-audit and npm audit when their findings had been merged
   into Trivy's report of the same library (0.9.7). A merged finding now counts for every tool that found it, and the

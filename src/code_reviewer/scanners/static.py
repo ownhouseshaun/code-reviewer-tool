@@ -79,7 +79,9 @@ class SemgrepScanner(Scanner):
             # if their code does not overlap.
             path_key = (rule, r["path"])
             overlap = any(s <= end and e >= start for s, e in seen_ranges.get(path_key, []))
-            if overlap:
+            # Some rules describe a file-wide choice (a telemetry SDK, tokens kept in localStorage): one finding
+            # per file, however many lines show it.
+            if overlap or (meta.get("once-per-file") and path_key in seen_ranges):
                 continue
             seen_ranges.setdefault(path_key, []).append((start, end))
             meta = r["extra"].get("metadata", {})

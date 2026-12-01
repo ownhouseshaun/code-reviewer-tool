@@ -1,0 +1,290 @@
+# Request data reaching dangerous calls (1.D.2): SSRF, path traversal and unsafe uploads, open redirects,
+# prototype pollution, unsafe deserialization. Taint rules follow the data inside one function; each source list
+# is the same for every rule of a language.
+rules:
+  # ---------------------------------------------------------------- JavaScript / TypeScript
+  - id: TF-JS-SSRF
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The server fetches a URL taken from the request (SSRF)
+    mode: taint
+    pattern-sources: &js-sources
+      - patterns:
+          - pattern-either:
+              - pattern: await $REQ.json()
+              - pattern: await $REQ.text()
+              - pattern: await $REQ.formData()
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request|c\.req)$
+      - pattern: $U.searchParams.get(...)
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.$M($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: got.$M($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.request($URL, ...)
+          # Safe when an earlier check stops the request unless the parsed URL's host is on an allow-list.
+          - pattern-not-inside: |
+              if (<... $ALLOW.has($URL.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.has($URL.hostname) ...>) throw $E;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.has($URL.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.has($URL.host) ...>) throw $E;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.includes($URL.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.includes($URL.hostname) ...>) throw $E;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.includes($URL.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $ALLOW.includes($URL.host) ...>) throw $E;
+              ...
+          - focus-metavariable: $URL
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: The caller chooses where the server connects. They can reach internal services, admin consoles and cloud
+        metadata endpoints (which hand out credentials) that are never meant to be reachable from outside.
+      fix: Only fetch from an allow-list of hosts over https, check the host after parsing the URL, refuse redirects,
+        and set a timeout.
+
+  - id: TF-JS-PATH-TRAVERSAL
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A file path is built from request data (path traversal)
+    mode: taint
+    pattern-sources: *js-sources
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      - pattern: crypto.randomUUID()
+      # A value looked up in a constant table (ALLOWED.get(file.type)) is one of the table's own values.
+      - patterns:
+          - pattern: $TABLE.get(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: path.join(..., $P, ...)
+              - pattern: path.resolve(..., $P, ...)
+              - pattern: fs.$F($P, ...)
+              - pattern: fs.promises.$F($P, ...)
+              - pattern: $RES.sendFile($P, ...)
+              - pattern: $RES.download($P, ...)
+          - focus-metavariable: $P
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: A name such as ../../etc/passwd or ../../app/.env reads or overwrites any file the server can reach. For
+        uploads, the caller also chooses where the file lands, including folders that are served to everyone.
+      fix: Never use a name from the request as a path. Look the file up by ID, or use path.basename and check the
+        resolved path is inside the folder. Store uploads under a generated name, outside the web root, with a type
+        and size check.
+
+  - id: TF-JS-OPEN-REDIRECT
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Redirect to an address taken from the request (open redirect)
+    mode: taint
+    pattern-sources: *js-sources
+    pattern-sanitizers:
+      - patterns:
+          - pattern: '$C ? $X : $D'
+          - pattern-inside: '<... $X.startsWith(...) ...> ? $X : $D'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: NextResponse.redirect($X, ...)
+              - pattern: Response.redirect($X, ...)
+              - pattern: redirect($X)
+              - pattern: $RES.redirect($X)
+              - pattern: $RES.redirect($CODE, $X)
+          - focus-metavariable: $X
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: A link on the real site sends users on to an attacker's page, which makes phishing pages look trusted.
+      fix: Only allow paths on the same site (starting with "/" but not "//"), or an allow-list of destinations.
+
+  - id: TF-JS-PROTOTYPE-POLLUTION
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data deep-merged into an object (prototype pollution)
+    mode: taint
+    pattern-sources: *js-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: _.merge(..., $X, ...)
+              - pattern: _.mergeWith(..., $X, ...)
+              - pattern: _.defaultsDeep(..., $X, ...)
+              - pattern: merge(..., $X, ...)
+              - pattern: deepmerge(..., $X, ...)
+              - pattern: $.extend(true, ..., $X, ...)
+          - focus-metavariable: $X
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: A body containing "__proto__" changes every object in the server, which can switch on admin flags or
+        crash the app for everyone.
+      fix: Validate the body against a schema (zod) and copy only the known fields; never deep-merge request data.
+
+  - id: TF-JS-UNSAFE-DESERIALIZE
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Untrusted data deserialised with node-serialize or similar (remote code execution)
+    pattern-either:
+      - pattern: $S.unserialize(...)
+      - pattern: unserialize(...)
+      - pattern: serialize.unserialize(...)
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: node-serialize and similar libraries run functions embedded in the data, so whoever sends the data runs code
+        on the server.
+      fix: Use JSON.parse and validate the result against a schema.
+
+  # ---------------------------------------------------------------- Python
+  - id: TF-SSRF
+    languages: [python]
+    severity: ERROR
+    message: The server fetches a URL taken from the request (SSRF)
+    mode: taint
+    pattern-sources: &py-sources
+      - patterns:
+          - pattern-either:
+              - pattern: await $REQ.json()
+              - pattern: await $REQ.form()
+              - pattern: await $REQ.body()
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.json
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: $REQ.query_params
+              - pattern: $REQ.files
+              - pattern: $REQ.GET
+              - pattern: $REQ.POST
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(request|req)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def $FN(..., $F: UploadFile = ..., ...):
+                    ...
+              - pattern-inside: |
+                  async def $FN(..., $F: UploadFile = ..., ...):
+                    ...
+              - pattern-inside: |
+                  def $FN(..., $F: UploadFile, ...):
+                    ...
+              - pattern-inside: |
+                  async def $FN(..., $F: UploadFile, ...):
+                    ...
+          - pattern: $F.filename
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($URL, ...)
+              - pattern: httpx.$M($URL, ...)
+              - pattern: $CLIENT.get($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urlopen($URL, ...)
+              - pattern: aiohttp.ClientSession().$M($URL, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|request|stream)$
+          - focus-metavariable: $URL
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: The caller chooses where the server connects. They can reach internal services, admin consoles and cloud
+        metadata endpoints (which hand out credentials) that are never meant to be reachable from outside.
+      fix: Only fetch from an allow-list of hosts over https, check the host after parsing the URL, refuse redirects,
+        and set a timeout.
+
+  - id: TF-PATH-TRAVERSAL
+    languages: [python]
+    severity: ERROR
+    message: A file path is built from request data (path traversal)
+    mode: taint
+    pattern-sources: *py-sources
+    pattern-sanitizers:
+      - pattern: os.path.basename(...)
+      - pattern: Path(...).name
+      - pattern: secure_filename(...)
+      - pattern: uuid.uuid4()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.path.join(..., $P, ...)
+              - patterns:
+                  - pattern: open($P, ...)
+                  # Built with os.path.join a line earlier: already reported there, once.
+                  - pattern-not-inside: |
+                      $P = os.path.join(...)
+                      ...
+              - pattern: Path($P)
+              - pattern: $BASE / $P
+              - pattern: send_file($P, ...)
+              - pattern: FileResponse($P, ...)
+              - pattern: shutil.$F($P, ...)
+          - focus-metavariable: $P
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: A name such as ../../etc/passwd or ../../app/.env reads or overwrites any file the server can reach. For
+        uploads, the caller also chooses where the file lands.
+      fix: Never use a name from the request as a path. Store uploads under a generated name with a type and size
+        check, and check the resolved path is inside the folder (Path.resolve and is_relative_to).
+
+  - id: TF-OPEN-REDIRECT
+    languages: [python]
+    severity: WARNING
+    message: Redirect to an address taken from the request (open redirect)
+    mode: taint
+    pattern-sources: *py-sources
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: redirect($X, ...)
+              - pattern: RedirectResponse($X, ...)
+              - pattern: HttpResponseRedirect($X, ...)
+          - focus-metavariable: $X
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: A link on the real site sends users on to an attacker's page, which makes phishing pages look trusted.
+      fix: Only allow paths on the same site (url_has_allowed_host_and_scheme in Django), or an allow-list.

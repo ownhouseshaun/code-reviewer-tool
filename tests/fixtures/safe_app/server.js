@@ -39,7 +39,7 @@ function newSession() {
   return { sessionToken, jitterMs };
 }
 
-const signed = jwt.sign({ sub: 'u1' }, process.env.JWT_SECRET);            // TF-JS-JWT-HARDCODED-SECRET twin
+const signed = jwt.sign({ sub: 'u1' }, process.env.JWT_SECRET, { expiresIn: '15m' });  // TF-JS-JWT-HARDCODED-SECRET twin
 const agent = new https.Agent({ rejectUnauthorized: true });                // TF-JS-TLS-OFF twin
 
 module.exports = { app, show, gitStatus, newSession, signed, agent };
