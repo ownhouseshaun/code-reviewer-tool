@@ -65,7 +65,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [x] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded: bad 31 of 40 caught, good 0 findings (0.9.8)
 - [x] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4 (0.9.7)
 - [x] 1.V.2a Fix what test pair 1 found, round 2: D5 npm in Docker, D6 missing tool makes the review Incomplete, D7 Bandit no longer hides a different nearby flaw, D8 both secret scanners run, D9/D10 one flaw one finding (0.9.7)
-- [ ] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
+- [~] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly)
 - [ ] 1.V.4 Comparison with free tools and public benchmarks on the same test pairs and benchmark projects
 - [ ] 1.V.5 Every test pair re-run automatically on every change: good stays clean, bad stays fully caught
 - [x] 1.V.6 Every review runs twice on the same code and the two results are compared; any difference makes the result Incomplete and keeps every finding from both runs (0.9.6)

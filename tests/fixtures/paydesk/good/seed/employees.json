@@ -1,0 +1,4 @@
+[
+  {"name": "Test Employee One", "email": "employee.one@example.com", "id_number": "0000000000001", "bank_account": "TEST-0001", "salary": 10000},
+  {"name": "Test Employee Two", "email": "employee.two@example.com", "id_number": "0000000000002", "bank_account": "TEST-0002", "salary": 20000}
+]

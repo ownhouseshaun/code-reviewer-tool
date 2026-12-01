@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "ES2020", "lib": ["dom", "esnext"], "strict": false, "module": "esnext",
+    "moduleResolution": "bundler", "jsx": "preserve", "baseUrl": ".", "paths": { "@/*": ["./*"] }
+  },
+  "include": ["**/*.ts", "**/*.tsx"]
+}
