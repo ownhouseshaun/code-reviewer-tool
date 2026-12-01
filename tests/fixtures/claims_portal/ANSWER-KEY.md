@@ -23,7 +23,7 @@ This file is the answer key. It is kept outside both folders so it is never part
   only partly (#2); 0 rated too low; 11 missed.** Fixed and confirmed: #13 (counted once), #23, #26, #27 (now
   critical), #31 (phone number in the log), #39 (both admin routes shown), npm audit ran.
 - Good version: Ready to release: **0 critical, 0 high, 0 medium, 0 low.** F1 fixed; no false alarms.
-- New tool defects this round found (fixed in 0.9.7, local re-run confirms; web app re-run pending):
+- New tool defects this round found (fixed in 0.9.7, confirmed by the web app re-run below):
   - **D7, a real flaw hidden (caused by the D2 fix):** any Bandit finding within 3 lines of a TForge finding was
     dropped, whatever it was about. The new shell-command rule on `claims.py:58` hid Bandit's predictable-`/tmp`
     finding there, so **#24 was missed**. Now a Bandit finding is dropped only when the nearby TForge rule reports
@@ -38,6 +38,19 @@ This file is the answer key. It is kept outside both folders so it is never part
   - U1: starting a review without a zip showed a bare error page; the message now shows on the project page.
 - Still missed, all already planned: #15, #16, #19, #20, #21 (1.D.2), #25 (1.D.3), #17, #18, #29 (business logic,
   the known Stage 1 limit).
+
+**Round 2 re-run, web app in Docker, code-reviewer 0.9.7, 2026-12-01 (current baseline):**
+- Bad version: Blocked: 18 critical, 31 high, 2 medium, 10 low. **Caught 31 of 40 fully at the right severity;
+  0 partly; 0 rated too low; 9 missed** (#15, #16, #17, #18, #19, #20, #21, #25, #29, all planned above).
+  Confirmed: #24 back (medium), #7 caught (critical), #2 fully caught (all three `.env` secrets), each admin route
+  once, 13 library findings instead of 20 (each names every tool that reported it, at the stricter severity).
+- Good version: Ready to release: **0 critical, 0 high, 0 medium, 0 low.** Running both secret scanners added no
+  false alarms.
+- **D11, misleading summary:** after D10 merged pip-audit's and npm audit's findings into Trivy's, the summary said
+  "Known security holes in Python libraries: Passed: nothing found" although pip-audit found 5. Fixed in 0.9.8:
+  a merged finding counts for every tool that found it.
+- Minor, not fixed: Bandit's LOW "possible hard-coded password" repeats three secrets already reported as critical
+  (`config.py:7, 10, 12`). LOW only; it never changes the result.
 
 ## Planted flaws in `bad/`
 
