@@ -192,6 +192,15 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     else:
         out.append("No outside services found in the code.")
 
+    routes = [x for r in review.results for x in r.routes]
+    if routes:
+        out += ["", "### Routes and how they are protected", "",
+                "Every route found, and what requires a login on it. \"public by name\" means the route's name says it "
+                "is meant to be open (login, password reset, health); check that it really should be.", "",
+                "| Method | Route | Login | Role checked | Where |", "|---|---|---|---|---|"]
+        out += [f"| {x['method']} | `{x['path']}` | {x['login']} | {'yes' if x['role'] else '-'} | "
+                f"{x['file']}:{x['line']} |" for x in routes]
+
     out += ["", "## 5. Compliance summary", "",
             "Automated checks only. \"No issues found\" means these checks found nothing, not that the "
             "clause is met.", "",
@@ -296,6 +305,7 @@ def to_json(review: Review, fail_at: Severity) -> str:
                      for r in review.results],
         "findings": [{**f.to_dict(), "clauses": clauses_for(f)} for f in review.findings],
         "data_destinations": [d for r in review.results for d in r.inventory],
+        "routes": [x for r in review.results for x in r.routes],
         "profile_effects": review.profile_effects,
         "coverage": review.coverage,
         "standards_coverage": standards.coverage(review),

@@ -77,3 +77,9 @@ export async function search(name: string) {
 export function audit(user: { email: string; id: string }) {
   console.info('profile viewed', { id: user.id, usage: 3 });            // TF-PII-OBJECT-IN-LOGS-JS twin: ID only
 }
+
+export async function editProfile(req: Request, id: string) {
+  const parsed = ProfileUpdate.safeParse(await req.json());
+  if (!parsed.success) return new Response('invalid', { status: 400 });
+  return updateStaff(id, parsed.data);                                   // TF-JS-MASS-ASSIGNMENT twin: schema-checked
+}

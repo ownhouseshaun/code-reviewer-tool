@@ -116,5 +116,9 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   as HIGH "could oblige TForge to publish its own code". That is true of GPL/AGPL, not LGPL, which covers only the
   library. Fixed in 0.9.10: strong copyleft (GPL, AGPL, SSPL, EUPL) stays HIGH; weak copyleft (LGPL, MPL, EPL, CDDL)
   is LOW with the real duty explained; with "X OR Y" the less restrictive choice counts.
+- **After 0.9.11 (route check, mass assignment), command line:** bad **36 of 40** caught fully: #4 (middleware
+  leaves /api out, high), #19 (whole body written to the record, high), #25 (admin route without a role check,
+  critical) newly caught; #10 still rated too low; missed #18, #28 (business logic) and #29 (personal records sent
+  to the AI: 1.E.2). Good version: 0 findings.
 - **PD-F3, good practice not recognised:** logging `reply.model` and `reply.usage` was not counted as AI call
   logging, so the report suggested adding it. Suggestion only, never part of the result. Fixed in 0.9.10.

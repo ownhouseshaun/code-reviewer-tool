@@ -71,3 +71,8 @@ export async function update(id: string, fields: Record<string, string>) {
 export function audit(user: { email: string; id: string }) {
   console.info('profile viewed', { id: user.id, email: user.email });   // TF-PII-OBJECT-IN-LOGS-JS
 }
+
+export async function editProfile(req: Request, id: string) {
+  const body = await req.json();
+  return updateStaff(id, body);                                          // TF-JS-MASS-ASSIGNMENT
+}

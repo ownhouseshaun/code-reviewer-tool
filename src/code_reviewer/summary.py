@@ -47,6 +47,7 @@ CHECK_NAMES = {
     "project-hygiene": "Project basics: secret files, tests, containers, ID numbers in files",
     "data-flows": "Where data goes: every outside service the code talks to",
     "strengths": "Good practices already in place",
+    "routes": "Login and role checks on every route",
     "ai-review": "AI review of each finding and of the riskiest files",
     "project-profile": "Project profile: owner and settings are in place",
     "consistency-check": "Consistency: the whole review ran twice and the two results were compared",
