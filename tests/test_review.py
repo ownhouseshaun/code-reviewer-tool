@@ -90,6 +90,18 @@ def test_required_scanner_missing_fails_the_gate():
     assert not report.gate(review, Severity.HIGH)[0]
 
 
+def test_applicable_scanner_with_missing_tool_is_incomplete(tmp_path):
+    """D6: a scanner that applies to the project but whose tool is absent must make the review Incomplete,
+    not silently NOT RUN.  NpmAuditScanner has tool_required=True; a project with package-lock.json and no
+    npm installed must return FAILED so the gate catches it."""
+    from code_reviewer.scanners.deps import NpmAuditScanner
+    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":2,"packages":{}}')
+    scanner = NpmAuditScanner()
+    if scanner.applies(tmp_path) and not __import__("shutil").which("npm"):
+        result = scanner.execute(tmp_path)
+        assert result.status == Status.FAILED, "missing npm on a JS project must be FAILED, not NOT_RUN"
+
+
 def test_baseline_accepts_only_valid_unexpired_entries(tmp_path):
     (tmp_path / "app.py").write_text("import requests\nrequests.get('https://x', verify=False, timeout=3)\n")
     first, _ = execute(tmp_path, "t", [])

@@ -88,6 +88,9 @@ class Scanner:
     name = "base"
     covers = ""
     tool: str | None = None  # executable needed; None = built in
+    # Set to True on scanners where a missing tool is a coverage gap, not a graceful skip.
+    # When True and the tool is absent, execute() returns FAILED (Incomplete) instead of NOT_RUN (silent).
+    tool_required = False
 
     def applies(self, root: Path) -> bool:
         return True
@@ -102,6 +105,10 @@ class Scanner:
         if not self.applies(root):
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, self.not_applicable_reason(root))
         if self.tool and not tool_cmd(self.tool):
+            if self.tool_required:
+                # The scanner applies to this project but its tool is missing.  A silent NOT_RUN looks like a clean
+                # pass; return FAILED so the gate marks the review Incomplete.
+                return ScannerResult(self.name, self.covers, Status.FAILED, f"`{self.tool}` is not installed")
             return ScannerResult(self.name, self.covers, Status.NOT_RUN, f"`{self.tool}` is not installed")
         try:
             return self.scan(root)

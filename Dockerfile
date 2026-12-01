@@ -5,14 +5,14 @@ FROM python:3.14-slim
 ARG GITLEAKS_VERSION=latest
 ARG TRIVY_VERSION=latest
 
-RUN set -eu; apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates; \
+RUN set -eu; apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates nodejs npm; \
     latest() { curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" | sed 's#.*/tag/v##'; }; \
     GV="$GITLEAKS_VERSION"; [ "$GV" = latest ] && GV=$(latest gitleaks/gitleaks); \
     TV="$TRIVY_VERSION"; [ "$TV" = latest ] && TV=$(latest aquasecurity/trivy); \
     echo "gitleaks $GV, trivy $TV"; \
     curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GV}/gitleaks_${GV}_linux_x64.tar.gz" | tar -xz -C /usr/local/bin gitleaks; \
     curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TV}/trivy_${TV}_Linux-64bit.tar.gz" | tar -xz -C /usr/local/bin trivy; \
-    gitleaks version; trivy --version | head -1; \
+    gitleaks version; trivy --version | head -1; npm --version; \
     apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/code-reviewer

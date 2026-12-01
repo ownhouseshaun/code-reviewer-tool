@@ -151,6 +151,7 @@ class NpmAuditScanner(Scanner):
     name = "npm-audit"
     covers = "Known vulnerabilities in JavaScript/TypeScript dependencies"
     tool = "npm"
+    tool_required = True  # a project with package-lock.json that has no npm is a coverage gap
 
     def applies(self, root: Path) -> bool:
         return any(p.name == "package-lock.json" for p in iter_files(root))
