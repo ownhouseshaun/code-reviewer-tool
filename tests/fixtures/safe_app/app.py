@@ -5,10 +5,13 @@ import html
 import json
 import logging
 import os
+import pickle
+import subprocess
 
 import anthropic
 import requests
 import streamlit as st
+import yaml
 from flask import Flask, request
 
 app = Flask(__name__)
@@ -73,3 +76,20 @@ def remember_page(page):
 
 if __name__ == "__main__":
     app.run(debug=False)                                                    # TF-DEBUG-ENABLED twin
+
+
+def load_config():
+    with open("config.pkl", "rb") as f:                                     # TF-PICKLE-FROM-REQUEST twin: known file, not request data
+        return pickle.load(f)
+
+
+def parse_config_yaml(text: str):
+    return yaml.safe_load(text)                                             # TF-YAML-UNSAFE-FROM-REQUEST twin: safe_load
+
+
+def resize_image(input_path: str, output_path: str):
+    subprocess.run(["convert", input_path, "-resize", "200x200", output_path])  # TF-SHELL-FROM-REQUEST twin: list, no shell=True
+
+
+def log_lookup(logger, record):
+    logger.info("looked up record %s", record.get("id"))                   # TF-PII-GET-IN-LOGS twin: non-PII field (id, not phone/email)

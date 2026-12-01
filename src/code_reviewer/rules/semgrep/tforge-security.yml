@@ -30,7 +30,12 @@ rules:
               ...
           else:
               ...
-      - pattern-regex: (?i)(user not found|incorrect password|account is inactive)
+      # Anchor to the first branch only so the rule fires once per if/elif/else block (not once per message).
+      - pattern-either:
+          - pattern: |
+              if $U is None:
+                  ...
+      - pattern-regex: (?i)(user.?not.?found|user.?not.?exist|user.?does.?not.?exist|account.?inactive)
     metadata:
       tforge-severity: HIGH
       category: authentication
@@ -192,3 +197,76 @@ rules:
       category: secrets
       why: Keys end up readable by anyone with file access, in backups and in copies of the app folder.
       fix: Keep secrets only in the secret store. A failed secure write should fail, not fall back to disk.
+
+  - id: TF-PICKLE-FROM-REQUEST
+    languages: [python]
+    severity: ERROR
+    message: pickle.loads called on untrusted request data — remote code execution
+    patterns:
+      - pattern-either:
+          - pattern: pickle.loads($REQUEST.body())
+          - pattern: pickle.loads(await $REQUEST.body())
+          - pattern: pickle.loads($REQUEST.data)
+          - pattern: pickle.loads($REQUEST.get_data(...))
+          - pattern: pickle.loads($REQUEST.read())
+          - pattern: pickle.loads(await $REQUEST.read())
+          - pattern: pickle.loads($REQUEST.stream.read())
+    metadata:
+      tforge-severity: CRITICAL
+      category: injection
+      regulations: [ISO27001-A.8.28, NIST-DE.CM-4]
+      why: pickle deserialises Python objects from bytes. Any caller who controls the bytes can run any code on the
+        server. There is no safe way to unpickle untrusted data.
+      fix: Use JSON (json.loads) or another safe serialisation format. Never unpickle data from a request.
+
+  - id: TF-YAML-UNSAFE-FROM-REQUEST
+    languages: [python]
+    severity: ERROR
+    message: yaml.load with unsafe loader on untrusted request data — remote code execution
+    patterns:
+      - pattern-either:
+          - pattern: yaml.load($REQUEST.body(), Loader=yaml.Loader)
+          - pattern: yaml.load(await $REQUEST.body(), Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.data, Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.get_data(...), Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.read(), Loader=yaml.Loader)
+          - pattern: yaml.load(await $REQUEST.read(), Loader=yaml.Loader)
+          - pattern: yaml.load($REQUEST.body(), Loader=yaml.FullLoader)
+          - pattern: yaml.load(await $REQUEST.body(), Loader=yaml.FullLoader)
+    metadata:
+      tforge-severity: CRITICAL
+      category: injection
+      regulations: [ISO27001-A.8.28, NIST-DE.CM-4]
+      why: yaml.Loader (and yaml.FullLoader before 5.4) deserialises Python objects from YAML, allowing the caller
+        to run arbitrary code. yaml.SafeLoader parses data only.
+      fix: Use yaml.safe_load() instead of yaml.load(). Never pass yaml.Loader to untrusted data.
+
+  - id: TF-SHELL-FROM-REQUEST
+    languages: [python]
+    severity: ERROR
+    message: Shell command built with request data and shell=True — command injection
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: subprocess.$F(f"...$X...", shell=True, ...)
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
+          - patterns:
+              - pattern: subprocess.$F("..." + $X + "...", shell=True, ...)
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
+          - patterns:
+              - pattern: os.system(f"...$X...")
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
+    metadata:
+      tforge-severity: CRITICAL
+      category: injection
+      regulations: [ISO27001-A.8.28, NIST-DE.CM-4]
+      why: shell=True passes the whole command string to /bin/sh. Any shell metacharacter (;, |, `, $(), &&) in the
+        variable runs an extra command as the same user as the web server.
+      fix: Pass a list to subprocess (never shell=True with user data); validate and sanitise the filename with
+        pathlib before use; use a dedicated tool for the conversion rather than a shell command.
