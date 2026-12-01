@@ -68,14 +68,20 @@ class SemgrepScanner(Scanner):
             scanned += len(data.get("paths", {}).get("scanned", []))
         if scanned == 0 and any(True for _ in iter_files(root, CODE_SUFFIXES)):
             raise RuntimeError("Semgrep scanned 0 files although the project has code")
-        findings, seen = [], set()
+        findings, seen_ranges = [], {}
         for r in results:
             meta = r["extra"].get("metadata", {})
             rule = meta.get("report-as") or r["check_id"].split(".")[-1]
-            key = (rule, r["path"], r["start"]["line"] // 10)
-            if key in seen:  # one report per rule per small block of code
+            start, end = r["start"]["line"], r["end"]["line"]
+            # Deduplicate only when this finding overlaps a previously seen finding for the
+            # same rule in the same file (identical or overlapping line ranges).  Two findings
+            # on the same rule that happen to fall within the same 10-line block are distinct
+            # if their code does not overlap.
+            path_key = (rule, r["path"])
+            overlap = any(s <= end and e >= start for s, e in seen_ranges.get(path_key, []))
+            if overlap:
                 continue
-            seen.add(key)
+            seen_ranges.setdefault(path_key, []).append((start, end))
             meta = r["extra"].get("metadata", {})
             sev = meta.get("tforge-severity") or r["extra"].get("severity", "WARNING")
             findings.append(Finding(
@@ -134,6 +140,13 @@ class BanditScanner(Scanner):
                 sev = Severity.LOW  # "look at this" hints, not flaws
             elif r["issue_confidence"] == "LOW" and sev > Severity.LOW:
                 sev = Severity(sev - 1)  # low-confidence guesses don't get to block on their own
+            # B301/B302 (pickle/marshal) and B506 (yaml.load unsafe) are RCE if request data reaches them;
+            # B602 (subprocess shell=True) at high confidence means a variable is in the command → command injection.
+            # Bandit cannot see data flow so it rates these medium/high; we know TForge never uses these safely.
+            elif r["test_id"] in ("B301", "B302", "B506") and sev < Severity.BLOCKER:
+                sev = Severity.BLOCKER
+            elif r["test_id"] == "B602" and r["issue_confidence"] == "HIGH" and sev < Severity.BLOCKER:
+                sev = Severity.BLOCKER
             findings.append(Finding(
                 rule_id=f"BANDIT-{r['test_id']}", severity=sev, title=r["issue_text"],
                 file=rel(root, r["filename"]), line=r["line_number"], tool="bandit",

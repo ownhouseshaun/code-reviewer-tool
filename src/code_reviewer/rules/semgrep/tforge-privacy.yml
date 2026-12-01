@@ -16,12 +16,33 @@ rules:
       - metavariable-regex:
           metavariable: $X
           regex: (?i)^[\w.\[\]'"]*(email|phone|mobile|id_?number|identity|passport|password|passwd|token|api_?key|secret|address|dob|birth|salary|bank|account_?no)[\w\]'"]*$
+      # Token *counts* from AI usage stats (input_tokens, output_tokens, max_tokens) are not credentials.
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^((?!.*_tokens\b).)*$
     metadata:
       tforge-severity: MED
       category: privacy
       regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
       why: Logs are kept longer, copied more widely and protected less than the database. Personal information in them is a breach waiting to happen, and credentials in them are a leak.
       fix: Log an internal ID instead, or mask the value (e.g. j***@domain). Never log credentials.
+
+  - id: TF-PII-GET-IN-LOGS
+    languages: [python]
+    severity: WARNING
+    message: Personal information accessed via dict.get() written to logs
+    patterns:
+      - pattern-either:
+          - pattern: logger.$L(...)
+          - pattern: logging.$L(...)
+          - pattern: print(...)
+      - pattern-regex: (?i)\.get\(['"](email|phone|mobile|id_?number|identity|passport|password|passwd|api_?key|secret|address|dob|birth|salary|bank|account_?no)['"]
+    metadata:
+      tforge-severity: MED
+      category: privacy
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
+      why: Logs are kept longer, copied more widely and protected less than the database. Personal information accessed via dict.get() and written to logs is a breach waiting to happen.
+      fix: Log an internal ID instead, or mask the value (e.g. j***@domain). Never log personal information.
 
   - id: TF-PII-IN-LOGS-JS
     languages: [javascript, typescript]
@@ -35,6 +56,9 @@ rules:
       - metavariable-regex:
           metavariable: $X
           regex: (?i)^[\w.\[\]'"]*(email|phone|mobile|id_?number|identity|passport|password|passwd|token|api_?key|secret|address|dob|birth|salary|bank)[\w\]'"]*$
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^((?!.*_tokens\b).)*$
     metadata:
       tforge-severity: MED
       category: privacy

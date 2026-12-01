@@ -1,0 +1,15 @@
+{
+  "_instructions": "Known problems in an existing project. For each one you will fix later, fill in owner, reason (the plan) and expires (the due date, YYYY-MM-DD), then save this file as .code-reviewer-baseline.json in the project. Entries left blank are ignored. BLOCKERs are not listed: they must be fixed.",
+  "accepted": [
+    {
+      "fingerprint": "41600b4c7e0aaaa7",
+      "rule_id": "DATA-MULTIPLE-AI-PROVIDERS",
+      "title": "Prompts can go to 2 different AI providers: Anthropic, OpenAI",
+      "file": "src/code_reviewer/ai/review.py",
+      "severity": "MED",
+      "reason": "The tool intentionally supports both Anthropic and OpenAI as reviewer backends. This will be revisited in Stage 2 when the AI review feature is enabled.",
+      "owner": "shaun@tforge.co.za",
+      "expires": "2027-06-01"
+    }
+  ]
+}
