@@ -97,7 +97,10 @@ class SecretsScanner(Scanner):
 
     def _detect_secrets(self, root: Path) -> ScannerResult:
         exclude = "|".join(sorted(EXCLUDED_DIRS))
-        proc = run([*tool_cmd("detect-secrets"), "scan", "--all-files", "--exclude-files",
+        # --no-verify: by default detect-secrets "verifies" some secrets by sending them to the service they belong
+        # to (e.g. posting to a Slack webhook) and drops any the service rejects. That sends the reviewed code's
+        # secrets to third parties, and a secret that fails today's check is still a committed credential.
+        proc = run([*tool_cmd("detect-secrets"), "scan", "--no-verify", "--all-files", "--exclude-files",
                     rf"(^|/)({exclude})/", "."], root)
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[:300])

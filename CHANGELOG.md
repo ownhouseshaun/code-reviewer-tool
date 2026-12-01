@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.13 (2026-12-01)
+- **Security fix (ED-D13): found secrets are no longer sent out to be "verified".** By default detect-secrets checks
+  some secrets by sending them to their service (for example posting to a Slack webhook) and silently drops any the
+  service rejects. In the Docker web app, which has internet access, the ExpenseDesk Slack webhook was posted to
+  Slack and then left out of the report. The tool now runs it with `--no-verify`: nothing found in reviewed code
+  leaves the machine, and a credential that fails a check today is still reported as committed. A test guards it.
+  Command-line runs without internet access were not affected, which is why they caught it.
+- ExpenseDesk recorded from the web app (0.9.12): bad 35 of 40 caught fully (#11 only partly, fixed here), good
+  Ready to release.
+
 ## 0.9.12 (2026-12-01)
 - **Django (1.D.3 finished for Django):** the route check reads `urls.py` and links every route to its view:
   `LoginRequiredMiddleware` with `@login_not_required` exceptions, `@login_required`, `@permission_required`,
