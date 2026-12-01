@@ -795,3 +795,16 @@ def test_container_starting_a_development_server_is_reported(tmp_path):
         (tmp_path / "Dockerfile").write_text(f"FROM python:3.14-slim\nUSER app\n{cmd}\n")
         ids = {f.rule_id for f in HygieneScanner().scan(tmp_path).findings}
         assert ("HYG-DOCKER-DEV-SERVER" in ids) == bad, cmd
+
+
+def test_secret_scanner_never_sends_secrets_out_to_be_verified(monkeypatch, tmp_path):
+    """ED-D13: detect-secrets posted a found Slack webhook to Slack to 'verify' it and dropped it when Slack said no.
+    Found secrets must never leave the machine, and a rejected one is still a committed credential."""
+    from code_reviewer.scanners import secrets
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, '{"results": {}}', ""
+    monkeypatch.setattr(secrets, "run", lambda cmd, cwd, **k: calls.append(cmd) or Done())
+    secrets.SecretsScanner()._detect_secrets(tmp_path)
+    assert "--no-verify" in calls[0]

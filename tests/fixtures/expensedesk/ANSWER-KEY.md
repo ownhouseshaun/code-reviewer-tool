@@ -83,7 +83,17 @@ in Docker is the official baseline):
   higher; 0 partly; 0 too low; 4 missed, all business logic (#14, #20, #26, #28).** #3 and #16 are high rather than
   medium, because the profile says the app is internet-facing.
 - Good version: **0 at medium or above** (5 low: notes on the good version's libraries and code).
-- Fixed: ED-F1, ED-D1 to ED-D12. The web app run should confirm this.
+- Fixed: ED-F1, ED-D1 to ED-D12.
+
+**Web app in Docker, code-reviewer 0.9.12, 2026-12-01:**
+- Bad version: Blocked: 17 critical, 32 high, 2 medium, 6 low. **Caught 35 of 40 fully; 1 only partly (#11: Slack
+  reported as an unapproved service, the webhook itself not reported as a secret); 4 missed, all business logic
+  (#14, #20, #26, #28).** Trivy rated Django, Pillow and PyYAML critical.
+- Good version: **Ready to release**, 0 at medium or above (5 low).
+- **ED-D13, a secret dropped and sent out (security):** detect-secrets "verifies" some secrets by sending them to
+  their service. In Docker (with internet access) it posted the Slack webhook to Slack, Slack rejected the test
+  value, and detect-secrets dropped the finding. The command line had no internet access, so it kept it. Fixed in
+  0.9.13 with `--no-verify`: found secrets never leave the machine, and a rejected one is still reported.
 
 ## What the test found wrong in the tool
 
