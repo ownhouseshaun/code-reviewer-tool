@@ -247,21 +247,9 @@ rules:
     message: Shell command built with request data and shell=True — command injection
     patterns:
       - pattern-either:
-          - patterns:
-              - pattern: subprocess.$F(f"...$X...", shell=True, ...)
-              - metavariable-regex:
-                  metavariable: $X
-                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
-          - patterns:
-              - pattern: subprocess.$F("..." + $X + "...", shell=True, ...)
-              - metavariable-regex:
-                  metavariable: $X
-                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
-          - patterns:
-              - pattern: os.system(f"...$X...")
-              - metavariable-regex:
-                  metavariable: $X
-                  regex: (?i)(request|req|name|path|filename|user|query|body|data|param|arg|input)
+          - pattern: subprocess.$F(..., shell=True, ...)
+          - pattern: os.system(...)
+      - pattern-regex: f"[^"]*\{
     metadata:
       tforge-severity: CRITICAL
       category: injection
