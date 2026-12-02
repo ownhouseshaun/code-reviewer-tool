@@ -112,7 +112,7 @@ for an approval step.
 - Fixed: AD-F1, AD-D1 to AD-D10.
 
 **Web app in Docker, code-reviewer 0.9.14, 2026-12-02 (current baseline):**
-- Bad version: Blocked: 22 critical, 32 high, 4 medium, 4 low (Trivy adds critical ratings for the old libraries;
-  14 AI safety weaknesses reported). The full report was not kept, so it was not scored flaw by flaw; the counts
-  match the command-line run of 38 of 40 plus Trivy.
+- Bad version: Blocked: 22 critical, 32 high, 4 medium, 4 low (Trivy rates PyJWT and langchain critical; 14 AI
+  safety weaknesses reported). **Scored flaw by flaw from the full report: 38 of 40 caught fully, at the right
+  severity or higher; 0 partly; 0 too low; 2 missed, both business logic (#13, #32).**
 - Good version: **Ready to release, 0 findings.**
