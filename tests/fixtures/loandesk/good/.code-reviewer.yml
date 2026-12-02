@@ -1,0 +1,36 @@
+# code-reviewer project profile. Keep it in the project; review changes to it like code.
+
+project:
+  name: "LoanDesk"
+  owner: "Test Owner"
+  description: "Small-loans API in Go: customers apply for loans, upload payslips, staff approve, finance exports the book"
+
+stage: existing
+exposure: public
+users: [customers, staff]
+
+data:
+  personal_information: true
+  special_personal_information: false
+  children: false
+  financial: true
+  card_payments: false
+
+regions: [ZA]
+
+ai:
+  uses_ai: false
+  approved_providers: []
+  approved_models: []
+  ai_review: false
+
+approved_services: [Postmark]
+
+sensitive_routes: [/admin, /reports/export]
+
+notes: ""
+
+review:
+  strictness: strict
+  test_code: relaxed
+  skip_paths: []

@@ -1,0 +1,4 @@
+[
+  {"name": "Test Customer", "email": "customer1@example.com", "id_number": "0000000000000"},
+  {"name": "Sample Customer", "email": "customer2@example.com", "id_number": "0000000000000"}
+]
