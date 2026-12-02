@@ -69,6 +69,12 @@ copy, so #1 and #2 are not measured here; the web app run confirms):
 staff-only imports are not named like admin routes, so the route check cannot tell they need a role), #17, #18, #29
 (business logic). Good version: 0 findings.
 
+**After 0.9.15, command line, 2026-12-02:** #25 caught (critical) once the profile lists the staff-only imports
+(`staff_only_routes: [/claims/import, /claims/import-yaml]`, added to both versions' profiles). The route names
+cannot show that a route is staff-only, so the owner has to say so; the profile written for this test pair did not,
+which is why #25 was missed before. Expected in the web app: **37 of 40 caught fully.** Still missed: #17, #18, #29
+(business logic). Good version: 0 findings. **For the web app, add the staff-only routes on the project page.**
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.15 (2026-12-02)
+- **Staff-only routes in the profile** (`staff_only_routes`, also on the web app's project page): routes only staff
+  or admins may use. Each must check the role, or it is critical. Route names alone cannot show this (an "import"
+  is staff-only in one app and a customer's own upload in another), so the owner says which routes need it.
+  Claims Portal #25 (the staff-only imports) is caught once they are listed.
+- **Column names from the keys of an object passed in** (JavaScript/TypeScript) are critical: update helpers are
+  usually given a request body. Keys filtered through a fixed allow-list (`ALLOWED.includes`) are recognised as safe
+  by both this rule and the general dynamic-names rule. PayDesk #10 is now critical.
+- Where two rules report the same flaw on the same code, the stricter finding is kept.
+- The secret scanners skip the same folders as the rest of the review (`node_modules`, `.venv`, `__pycache__` ...)
+  in current files; git history is still scanned in full. Fake test values in this tool's own tests are now built
+  from pieces, so current files no longer look like committed keys.
+- Test pair 5 (LoanDesk, Go) recorded: Incomplete, 2 of 40, because there are no Go rules yet (the language gap).
+- Benchmark 76 of 76, 0 false alarms.
+
 ## 0.9.14 (2026-12-02)
 - **AI agents (1.E.1, started).** A new check reads every tool an AI agent declares (Anthropic `input_schema`,
   OpenAI functions, `@tool`) and what the tool's code does with the model's arguments. Reported: a tool that runs

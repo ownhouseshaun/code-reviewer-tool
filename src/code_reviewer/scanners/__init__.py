@@ -19,6 +19,7 @@ def default_scanners(extra_semgrep: list[str] | None = None, profile=None):
         HygieneScanner(),
         DataFlowScanner(profile),
         StrengthsScanner(),
-        RoutesScanner(profile.sensitive_routes if profile and profile.present else None),
+        RoutesScanner(profile.sensitive_routes if profile and profile.present else None,
+                      profile.staff_only_routes if profile and profile.present else None),
         AgentToolsScanner(),
     ]

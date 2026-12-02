@@ -94,8 +94,9 @@ class RoutesScanner(Scanner):
     covers = ("Every route and whether it requires a login and, for admin routes, a role (Next.js, FastAPI, Flask, "
               "Express, Django), and Django security settings")
 
-    def __init__(self, sensitive_routes: list[str] | None = None):
+    def __init__(self, sensitive_routes: list[str] | None = None, staff_only_routes: list[str] | None = None):
         self.sensitive = [s.strip().rstrip("/") for s in (sensitive_routes or []) if s.strip().strip("/")]
+        self.staff_only = [s.strip().rstrip("/") for s in (staff_only_routes or []) if s.strip().strip("/")]
 
     def scan(self, root: Path) -> ScannerResult:
         files = [p for p in iter_files(root, (*JS_SUFFIXES, ".py"))]
@@ -217,9 +218,11 @@ class RoutesScanner(Scanner):
         return out
 
     def _is_sensitive(self, url: str) -> tuple[bool, bool]:
-        """(admin-type by name: needs a role, listed as sensitive by the project profile: needs a login)."""
-        by_profile = any(url == s or url.startswith(s + "/") for s in self.sensitive)
-        return bool(SENSITIVE_NAME.search(url)), by_profile
+        """(needs a role: admin-type by name or staff-only in the profile; listed in the profile: critical)."""
+        norm = url.rstrip("/") or "/"
+        staff = any(norm == s or norm.startswith(s + "/") for s in self.staff_only)
+        by_profile = staff or any(norm == s or norm.startswith(s + "/") for s in self.sensitive)
+        return bool(SENSITIVE_NAME.search(url)) or staff, by_profile
 
     def _findings(self, routes: list[dict], mw: Middleware | None) -> list[Finding]:
         out = []
@@ -260,10 +263,10 @@ class RoutesScanner(Scanner):
             elif admin_type and x["login"] in ("middleware", "in handler") and not x["role"]:
                 out.append(Finding(
                     "ROUTE-NO-ROLE-CHECK", Severity.BLOCKER if by_profile else Severity.HIGH,
-                    f"Admin route checks the login but not the role: {where}", x["file"], x["line"], "built-in",
-                    evidence=where,
+                    f"Route for staff or admins checks the login but not the role: {where}", x["file"], x["line"],
+                    "built-in", evidence=where,
                     why="Any logged-in user, including an ordinary employee or customer, can call it." +
-                        (" The project profile lists this route as sensitive." if by_profile else ""),
+                        (" The project profile lists this route as sensitive or staff-only." if by_profile else ""),
                     fix="Check the caller's role (requireRole('admin'), a role dependency) before doing anything.",
                     category="authorization", regulations=["POPIA-19", "ISO27001-A.8.2", "ISO27001-A.8.3"]))
         return out

@@ -136,7 +136,7 @@ def test_secret_files_are_never_sent(fixture_review):
 
 
 def test_unquoted_secrets_in_sent_files_are_redacted(tmp_path):
-    (tmp_path / "settings.py").write_text("import os\nAPI_KEY=abcdefgh12345678\nprint(1)\n")
+    (tmp_path / "settings.py").write_text("import os\nAPI_KEY=" + "abcdefgh" + "12345678\nprint(1)\n")
     from code_reviewer.models import Finding
     f = Finding("X", Severity.HIGH, "t", "settings.py", 2, "test")
     req = build_requests(tmp_path, [f])[0]

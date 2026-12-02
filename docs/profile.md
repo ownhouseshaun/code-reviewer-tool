@@ -21,7 +21,8 @@ the AI review stays off, and "No project profile" is reported as a MED finding.
 | `ai.approved_models` | e.g. `[claude-opus-5-5]` | Any other model name in the code is a HIGH finding. Empty: not checked yet. |
 | `ai.ai_review` | true / false | Allows redacted code to be sent to Claude for the AI review. Off without a profile. |
 | `approved_services` | names from "Where data goes" | Any other database, hosting, messaging, payment or telemetry service found is a HIGH finding. Empty: not checked yet. |
-| `sensitive_routes` | e.g. `[/billing, /export]` | Each must have a login check (JavaScript/TypeScript routes), or it is a BLOCKER. |
+| `sensitive_routes` | e.g. `[/billing, /export]` | Each must have a login check, or it is a BLOCKER. |
+| `staff_only_routes` | e.g. `[/claims/import]` | Routes only staff or admins may use. Each must check the role, or it is a BLOCKER. Route names alone cannot show this (an "import" can be a customer's own upload), so the owner says which routes need it. |
 | `notes` | text | Shown in both reports and given to the AI review as context. |
 | `review.strictness` | `standard` / `strict` | `strict` fails the review from MED up (new projects always do). |
 | `review.test_code` | `relaxed` / `strict` | `relaxed`: issues only in test code are noted at LOW. `strict`: full severity. Secrets in tests are always full severity. |

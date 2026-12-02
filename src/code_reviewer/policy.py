@@ -128,6 +128,8 @@ def apply(results: list[ScannerResult], prof) -> list[str]:
             applied.append(f"Approved {label}: {', '.join(value)}; anything else in the code is flagged")
     if prof.sensitive_routes:
         applied.append("Extra sensitive routes must require login: " + ", ".join(prof.sensitive_routes))
+    if prof.staff_only_routes:
+        applied.append("Staff-only routes must check the role: " + ", ".join(prof.staff_only_routes))
     if prof.skip_paths:
         applied.append("Folders left out of the review: " + ", ".join(prof.skip_paths))
     applied.append("Test code: " + ("issues only in tests are noted at LOW (relaxed)" if prof.test_code == "relaxed"

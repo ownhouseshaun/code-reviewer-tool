@@ -71,7 +71,11 @@ class SecretsScanner(Scanner):
                 raise RuntimeError(proc.stderr.strip()[:300])
             for item in json.loads(Path(out).read_text() or "[]"):
                 key = (item.get("RuleID"), item.get("File"), item.get("StartLine"))
-                if key in seen:
+                # Folders the review never reads (node_modules, .venv, __pycache__ ...) are skipped here too, as
+                # detect-secrets skips them: compiled caches repeat the source, and installed libraries are not the
+                # project's code. Committed history is still scanned in full (git mode never contains them).
+                if key in seen or (not item.get("Commit") and
+                                   set(Path(rel(root, item.get("File", ""))).parts[:-1]) & EXCLUDED_DIRS):
                     continue
                 seen.add(key)
                 if not item.get("Commit"):

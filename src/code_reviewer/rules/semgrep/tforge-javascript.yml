@@ -174,12 +174,44 @@ rules:
       - metavariable-regex:
           metavariable: $DB
           regex: (?i)^(pool|client|db|conn|connection|database|pg|sql|knex|tx|trx)$
+      # Names that are provably from a fixed allow-list (keys filtered by ALLOWED.includes) are safe.
+      - pattern-not-inside: |
+          $K = $O.filter(($V) => $A.includes($V));
+          ...
+          $X = <... $K ...>;
+          ...
+      - pattern-not-inside: |
+          $X = <... $O.filter(($V) => $A.includes($V)) ...>;
+          ...
     metadata:
       tforge-severity: HIGH
       category: injection
       why: The values are safe, but names built from a caller's data (for example the keys of a request body) change
         the SQL itself and can update columns the caller must not touch.
       fix: Check every name against a fixed allow-list of columns, or write one query per allowed field.
+
+  - id: TF-JS-SQL-NAMES-FROM-KEYS
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL column names taken from the keys of an object passed in, with no allow-list
+    patterns:
+      - pattern-inside: |
+          $C = <... Object.keys($F) ...>;
+          ...
+      - pattern-not-inside: |
+          $C = <... Object.keys($F).filter(...) ...>;
+          ...
+      - pattern: $DB.query(`...${$C}...`, ...)
+    metadata:
+      tforge-severity: BLOCKER
+      report-as: TF-JS-SQL-DYNAMIC-NAMES
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: Whoever builds the object chooses the column names, and they become part of the SQL text. Update helpers
+        like this are usually given a request body, so a caller can set columns they must never touch (role, salary)
+        or inject SQL through a crafted key.
+      fix: Check every key against a fixed allow-list of columns (Object.keys(fields).filter(k => ALLOWED.includes(k)))
+        or write one query per allowed field.
 
   - id: TF-JS-CORS-ANY-ORIGIN
     languages: [javascript, typescript]
