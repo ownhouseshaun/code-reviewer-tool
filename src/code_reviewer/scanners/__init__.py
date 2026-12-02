@@ -1,3 +1,4 @@
+from .agent_tools import AgentToolsScanner
 from .dataflows import DataFlowScanner
 from .deps import NpmAuditScanner, PipAuditScanner, TrivyScanner
 from .hygiene import HygieneScanner
@@ -19,4 +20,5 @@ def default_scanners(extra_semgrep: list[str] | None = None, profile=None):
         DataFlowScanner(profile),
         StrengthsScanner(),
         RoutesScanner(profile.sensitive_routes if profile and profile.present else None),
+        AgentToolsScanner(),
     ]

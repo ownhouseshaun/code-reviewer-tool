@@ -343,3 +343,38 @@ rules:
       regulations: [ISO27001-A.8.28]
       why: A link on the real site sends users on to an attacker's page, which makes phishing pages look trusted.
       fix: Only allow paths on the same site (url_has_allowed_host_and_scheme in Django), or an allow-list.
+
+  - id: TF-CORS-ANY-ORIGIN
+    languages: [python]
+    severity: WARNING
+    message: CORS allows every origin
+    pattern-either:
+      - pattern: $APP.add_middleware(CORSMiddleware, ..., allow_origins=["*"], ...)
+      - pattern: CORS($APP)
+      - pattern: 'CORS($APP, ..., origins="*", ...)'
+      - pattern: 'CORS($APP, ..., resources={..., $K: {..., "origins": "*", ...}, ...}, ...)'
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: Any website can call the API from a visitor's browser; with credentials allowed, it acts with their login.
+      fix: List the allowed origins explicitly.
+
+  - id: TF-PLAINTEXT-PASSWORD-COMPARE
+    languages: [python]
+    severity: WARNING
+    message: Password compared as plain text
+    pattern-either:
+      - pattern: $A["password"] == $B
+      - pattern: $A["password"] != $B
+      - pattern: $B == $A["password"]
+      - pattern: $B != $A["password"]
+      - pattern: $A.password == $B
+      - pattern: $A.password != $B
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      regulations: [POPIA-19, ISO27001-A.8.24, ISO27001-A.8.5]
+      why: The password is stored as it was typed, so anyone who reads the user table (a backup, a leak, an admin)
+        has every password, which people reuse elsewhere.
+      fix: Store a slow salted hash (Argon2, bcrypt) and check with the library's verify function.

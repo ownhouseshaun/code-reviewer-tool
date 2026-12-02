@@ -243,7 +243,7 @@ def execute(root: Path, label: str, extra_semgrep: list[str], prof=None,
 # these fires within 3 lines; a different flaw on a nearby line (e.g. a predictable /tmp file next to a shell
 # command) is a separate finding and must stay.
 BANDIT_SAME_AS = {
-    "B102": {"TF-AI-OUTPUT-EXECUTED"}, "B307": {"TF-AI-OUTPUT-EXECUTED"},
+    "B102": {"TF-AI-OUTPUT-EXECUTED"},
     "B301": {"TF-PICKLE-FROM-REQUEST"}, "B302": {"TF-PICKLE-FROM-REQUEST"},
     "B506": {"TF-YAML-UNSAFE-FROM-REQUEST"},
     "B602": {"TF-SHELL-FROM-REQUEST", "TF-AI-OUTPUT-EXECUTED"},
@@ -253,6 +253,7 @@ BANDIT_SAME_AS = {
     "B501": {"TF-REQUESTS-VERIFY-FALSE"}, "B201": {"TF-DEBUG-ENABLED"},
     "B311": {"TF-INSECURE-RANDOM-TOKEN"}, "B308": {"TF-MARK-SAFE"}, "B703": {"TF-MARK-SAFE"},
     "B320": {"TF-XXE"}, "B410": {"TF-XXE"},
+    "B307": {"TF-AI-OUTPUT-EXECUTED", "AGENT-TOOL-RUNS-MODEL-INPUT"},
 }
 _DEP_NAME = (re.compile(r"^DEP-VULN-(.+)$"), re.compile(r"^DEP-(.+)@"), re.compile(r"^NPM-(.+)$"))
 
@@ -270,7 +271,7 @@ def _dep_key(f: Finding) -> tuple | None:
 def _merge_overlaps(results: list[ScannerResult]) -> None:
     """One flaw, one finding. Where two tools report the same flaw, keep one finding at the stricter severity and
     say which tools agreed; never drop a finding about a different flaw."""
-    tf = [(f.rule_id, f.file, f.line or 0) for r in results if r.name == "semgrep" for f in r.findings]
+    tf = [(f.rule_id, f.file, f.line or 0) for r in results if r.name in ("semgrep", "agent-tools") for f in r.findings]
     for r in results:
         if r.name == "bandit":
             r.findings = [f for f in r.findings if f.rule_id != "BANDIT-B110"  # covered by TF-SILENT-EXCEPT

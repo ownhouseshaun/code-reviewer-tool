@@ -1,0 +1,12 @@
+import os
+
+ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+JWT_SECRET = os.environ["JWT_SECRET"]
+DATABASE_URL = os.environ["DATABASE_URL"]
+POSTMARK_TOKEN = os.environ["POSTMARK_TOKEN"]
+POSTMARK_WEBHOOK_SECRET = os.environ["POSTMARK_WEBHOOK_SECRET"]
+
+MODEL = "claude-sonnet-5-5"
+MAX_AGENT_STEPS = 6
+REFUND_LIMIT_WITHOUT_APPROVAL = 500
+DEBUG = os.environ.get("APP_ENV") == "development"

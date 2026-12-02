@@ -13,6 +13,7 @@ rules:
           - pattern: print(f"...{$X}...")
           - pattern: logger.$L(f"...{$X}...", ...)
           - pattern: logging.$L(f"...{$X}...", ...)
+          - pattern: log.$L(f"...{$X}...", ...)
       - metavariable-regex:
           metavariable: $X
           regex: (?i)^[\w.\[\]'"]*(email|phone|mobile|id_?number|identity|passport|password|passwd|token|api_?key|secret|address|dob|birth|salary|bank|account_?no)[\w\]'"]*$

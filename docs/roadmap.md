@@ -65,7 +65,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [x] 1.V.1 Test pair 1: Claims Portal (Python API, AI assistant, Node admin, front end, Docker), 40 planted flaws, answer key, baseline recorded: bad 31 of 40 caught, good 0 findings (0.9.8)
 - [x] 1.V.2 Fix what test pair 1 found in the tool: false alarm F1, hidden flaw D1, severities D2, double count D3, missed log data D4 (0.9.7)
 - [x] 1.V.2a Fix what test pair 1 found, round 2: D5 npm in Docker, D6 missing tool makes the review Incomplete, D7 Bandit no longer hides a different nearby flaw, D8 both secret scanners run, D9/D10 one flaw one finding (0.9.7)
-- [~] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly). Done: test pair 2 PayDesk (Next.js, 36 of 40 in 0.9.11), test pair 3 ExpenseDesk (Django, 17 of 40 before fixes, 36 of 40 in 0.9.12). Still to do: an AI agent with tools, a Go or Java service
+- [~] 1.V.3 More test pairs covering other stacks and risks (TypeScript/Next.js, Django, an AI agent with tools, a Go or Java service to show language gaps honestly). Done: test pair 2 PayDesk (Next.js, 36 of 40 in 0.9.11), test pair 3 ExpenseDesk (Django, 17 of 40 before fixes, 36 of 40 in 0.9.12), test pair 4 AgentDesk (AI agent with tools, 18 of 40 before fixes, 38 of 40 in 0.9.14). Still to do: a Go or Java service
 - [ ] 1.V.4 Comparison with free tools and public benchmarks on the same test pairs and benchmark projects
 - [ ] 1.V.5 Every test pair re-run automatically on every change: good stays clean, bad stays fully caught
 - [x] 1.V.6 Every review runs twice on the same code and the two results are compared; any difference makes the result Incomplete and keeps every finding from both runs (0.9.6)
@@ -131,8 +131,8 @@ nothing at MEDIUM or above), each with an answer key.
 - [ ] 1.D.11 Scorecard-style supply-chain checks for repository links (pinned steps, signed releases, tests in CI)
 
 ### 1.E AI applications under review (rules, not AI)
-- [ ] 1.E.1 Rules for the OWASP LLM Top 10 (2026) and Agentic Top 10 in reviewed code (system-prompt secrets, tools without allow-list, AI output into SQL/shell/HTML, no limits, keys in browser, unpinned MCP servers, prompts stored with personal data)
-- [ ] 1.E.2 Data-flow tracing of personal data and secrets into prompts, analytics, error trackers, telemetry and outside calls
+- [~] 1.E.1 Rules for the OWASP LLM Top 10 (2026) and Agentic Top 10 in reviewed code (system-prompt secrets, tools without allow-list, AI output into SQL/shell/HTML, no limits, keys in browser, unpinned MCP servers, prompts stored with personal data) Started in 0.9.14 (Python): tools that run model input as SQL or code, fetch any URL, open any path, move money or delete without approval, send to any address; tool dispatch by getattr; tool results not marked as data; instructions to follow outside content; system prompt built from arguments; no step limit; refusals not handled
+- [~] 1.E.2 Data-flow tracing of personal data and secrets into prompts, analytics, error trackers, telemetry and outside calls. Started in 0.9.14: whole personal records sent to the AI provider (Python, JS/TS), AI tracing services (LangSmith) inventoried
 - [ ] 1.E.3 Notes for reviewers checked against the settings (contradictions flagged)
 - [ ] 1.E.4 "OpenRouter, Anthropic models only" approval enforced in code
 

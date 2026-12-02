@@ -44,9 +44,15 @@ KNOWN = [
     (r"herokuapp|heroku", "Heroku", "Hosting"),
     (r"atlassian\.net|atlassian\.com", "Atlassian (Jira/Confluence)", "Business system"),
     (r"slack\.com|hooks\.slack", "Slack", "Messaging"),
-    (r"sendgrid|mailgun|postmarkapp|resend\.com|smtp\.", "Email service", "Messaging"),
+    (r"postmarkapp|^postmark", "Postmark (email)", "Messaging"),
+    (r"sendgrid", "SendGrid (email)", "Messaging"),
+    (r"mailgun", "Mailgun (email)", "Messaging"),
+    (r"resend\.com|^resend$", "Resend (email)", "Messaging"),
+    (r"smtp\.", "Email service (SMTP)", "Messaging"),
     (r"twilio|clickatell", "SMS service", "Messaging"),
     (r"stripe|payfast|paystack|peach", "Payment provider", "Payments"),
+    (r"smith\.langchain|^langsmith|LANGCHAIN_TRACING|LANGSMITH_", "LangSmith (AI tracing)", "Telemetry"),
+    (r"langfuse|helicone|arize|wandb", "AI tracing service", "Telemetry"),
     (r"sentry", "Sentry", "Telemetry"),
     (r"posthog|mixpanel|segment|amplitude|hotjar|fullstory|logrocket|google-analytics|googletagmanager|clarity\.ms", "Analytics", "Telemetry"),
     (r"datadog|newrelic", "Monitoring SaaS", "Telemetry"),
@@ -112,6 +118,9 @@ class DataFlowScanner(Scanner):
                     continue
                 service, kind = _classify(host)
                 add(service or host, service, kind, host, r)
+            # AI tracing switched on through the environment sends every prompt and reply to the tracing service
+            for m in re.finditer(r"""["']?(LANGCHAIN_TRACING_V2|LANGSMITH_TRACING)["']?[\s\]=:,]+["']?true""", text, re.I):
+                add("LangSmith (AI tracing)", "LangSmith (AI tracing)", "Telemetry", m.group(1), r)
             mods = PY_IMPORT.findall(text) if p.suffix == ".py" else JS_IMPORT.findall(text) if p.suffix in (
                 ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs") else []
             for mod in mods:

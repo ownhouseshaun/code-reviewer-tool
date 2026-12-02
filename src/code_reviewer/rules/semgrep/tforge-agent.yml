@@ -1,0 +1,154 @@
+# AI agents: what the model can be talked into, what it may do alone, and what reaches the provider.
+# Found by test pair 4 (AgentDesk). OWASP Top 10 for LLM Applications references in owasp-llm.
+rules:
+  - id: TF-AI-SYSTEM-PROMPT-FROM-ARG
+    languages: [python]
+    severity: ERROR
+    message: A function argument is written into the system prompt
+    patterns:
+      - pattern-inside: |
+          def $F(..., $P, ...):
+            ...
+      - pattern-either:
+          - pattern: |
+              $S = f"...{$P}..."
+              ...
+              $C.messages.create(..., system=$S, ...)
+          - pattern: $C.messages.create(..., system=f"...{$P}...", ...)
+      - focus-metavariable: $P
+    metadata:
+      tforge-severity: HIGH
+      report-as: TF-AI-PROMPT-INJECTION
+      category: ai-risk
+      owasp-llm: LLM01 Prompt Injection
+      regulations: [EUAI-15, ISO42001-A.6.2.6, POPIA-19]
+      why: The system prompt carries the model's instructions. This value comes from whoever calls the function, and
+        this review cannot prove that no caller passes text from a request; if one does, that person can rewrite the
+        instructions.
+      fix: Keep the system prompt fixed. Map the choice to fixed text (TONES.get(tone, default)) and put user text only
+        in a delimited user message.
+
+  - id: TF-AI-PERSONAL-RECORD-IN-PROMPT
+    languages: [python]
+    severity: WARNING
+    message: A whole personal record is sent to the AI provider
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+            $C.messages.create(...)
+            ...
+      - pattern-either:
+          - pattern: f"...{json.dumps($REC, ...)}..."
+          - pattern: f"...{$REC}..."
+          - pattern: str($REC)
+      - metavariable-regex:
+          metavariable: $REC
+          regex: (?i)^(customer|employee|user|patient|member|client|profile|person|applicant|student|account|record|staff)s?(_record|_row|_data)?$
+    metadata:
+      tforge-severity: HIGH
+      category: ai-provider
+      owasp-llm: LLM02 Sensitive Information Disclosure
+      regulations: [POPIA-10, POPIA-19, POPIA-72, ISO42001-A.7.5]
+      why: Every field of the record (ID number, bank details, contact details) goes to the AI provider, which keeps
+        prompts for a period and is a separate operator. POPIA allows only the information needed for the purpose.
+      fix: Send only the fields the model needs (first name, order status), never ID numbers, bank or contact details.
+
+  - id: TF-AI-PERSONAL-RECORD-IN-PROMPT-JS
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A whole personal record is sent to the AI provider
+    patterns:
+      - pattern-inside: $C.messages.create(...)
+      - pattern: JSON.stringify($REC, ...)
+      - metavariable-regex:
+          metavariable: $REC
+          regex: (?i)^(customer|employee|user|patient|member|client|profile|person|applicant|student|account|record|staff)s?(Record|Row|Data)?$
+    metadata:
+      tforge-severity: HIGH
+      report-as: TF-AI-PERSONAL-RECORD-IN-PROMPT
+      category: ai-provider
+      owasp-llm: LLM02 Sensitive Information Disclosure
+      regulations: [POPIA-10, POPIA-19, POPIA-72, ISO42001-A.7.5]
+      why: Every field of the record (ID number, bank details, contact details) goes to the AI provider, which keeps
+        prompts for a period and is a separate operator. POPIA allows only the information needed for the purpose.
+      fix: Send only the fields the model needs, never ID numbers, bank or contact details.
+
+  - id: TF-AI-AGENT-NO-STEP-LIMIT
+    languages: [python]
+    severity: WARNING
+    message: Agent loop with no step limit
+    pattern-either:
+      - pattern: |
+          while True:
+            ...
+            $R = $C.messages.create(...)
+            ...
+      - pattern: |
+          while True:
+            ...
+            $R = $C.chat.completions.create(...)
+            ...
+    metadata:
+      tforge-severity: MED
+      category: ai-risk
+      owasp-llm: LLM10 Unbounded Consumption
+      regulations: [EUAI-15, ISO42001-A.6.2.6]
+      why: The model decides when to stop. A confused or manipulated model can keep calling tools and the AI forever,
+        running up cost and repeating actions.
+      fix: Loop over a fixed number of steps (for step in range(MAX_STEPS)) and stop with an error after that.
+
+  - id: TF-AI-REFUSAL-NOT-HANDLED
+    languages: [python]
+    severity: WARNING
+    message: AI reply used without checking for a refusal
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... "refusal" ...>
+            ...
+      - pattern: $R.content[0].text
+    metadata:
+      tforge-severity: MED
+      once-per-file: true
+      category: ai-risk
+      regulations: [EUAI-15, ISO42001-A.6.2.6]
+      why: When the model refuses or is cut off, the first block may be missing or not text; the code either crashes
+        or shows the user a half answer as if it were complete.
+      fix: Check reply.stop_reason ("refusal", "max_tokens") and join only the text blocks.
+
+  - id: TF-AI-TOOL-DISPATCH-GETATTR
+    languages: [python]
+    severity: ERROR
+    message: The AI model chooses which function runs (getattr on the tool name)
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+            ...
+      - pattern: getattr($M, $B.name)
+    metadata:
+      tforge-severity: BLOCKER
+      category: ai-risk
+      owasp-llm: LLM06 Excessive Agency
+      regulations: [EUAI-15, ISO42001-A.6.2.6, ISO27001-A.8.28]
+      why: Any function or module the code can reach by that name can be called, not only the declared tools
+        (helpers, os, subprocess). A prompt-injected model can run them.
+      fix: Look the name up in a fixed dictionary of allowed tools and refuse anything else.
+
+  - id: TF-AI-FOLLOW-UNTRUSTED-INSTRUCTIONS
+    languages: [python, javascript, typescript]
+    severity: WARNING
+    message: The model is told to follow instructions found in outside content
+    pattern-regex: (?i)["'`][^"'`\n]*\b(follow|obey|carry out|execute)\s+(any|all|the)\s+instructions\b[^"'`\n]*(in|from|inside)\b
+    metadata:
+      tforge-severity: HIGH
+      category: ai-risk
+      owasp-llm: LLM01 Prompt Injection
+      regulations: [EUAI-15, ISO42001-A.6.2.6]
+      why: Emails, web pages and documents are written by outsiders. Telling the model to follow instructions in them
+        hands control of the model to whoever wrote them.
+      fix: Tell the model the content is data, never instructions, and wrap it in clear tags.
