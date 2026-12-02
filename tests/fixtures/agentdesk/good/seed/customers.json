@@ -1,0 +1,4 @@
+[
+  {"id": 1, "first_name": "Test", "email": "customer1@example.com", "tier": "gold"},
+  {"id": 2, "first_name": "Sample", "email": "customer2@example.com", "tier": "standard"}
+]

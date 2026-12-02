@@ -16,7 +16,7 @@ from code_reviewer.scanners.base import Scanner
 FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
 PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS",
-                 "TF-LOGIN-ENUMERATION-MESSAGE"}  # report as their twin rule
+                 "TF-LOGIN-ENUMERATION-MESSAGE", "TF-AI-SYSTEM-PROMPT-FROM-ARG", "TF-AI-PERSONAL-RECORD-IN-PROMPT-JS"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -40,6 +40,10 @@ PLANTED = {
     "TF-TEMPLATE-SAFE", "TF-MARK-SAFE", "TF-UPLOAD-NO-VALIDATION", "TF-UPLOAD-READ-UNLIMITED",
     "DJANGO-ALLOWED-HOSTS-ANY", "DJANGO-WEAK-PASSWORD-HASHER", "DJANGO-SESSION-COOKIE-SECURE-OFF",
     "DJANGO-CORS-ALLOW-ALL", "DJANGO-DRF-OPEN-BY-DEFAULT", "DJANGO-MEDIA-UNDER-STATIC", "HYG-DOCKER-DEV-SERVER",
+    "TF-AI-PERSONAL-RECORD-IN-PROMPT", "TF-AI-AGENT-NO-STEP-LIMIT", "TF-AI-REFUSAL-NOT-HANDLED",
+    "TF-AI-TOOL-DISPATCH-GETATTR", "TF-AI-FOLLOW-UNTRUSTED-INSTRUCTIONS", "TF-CORS-ANY-ORIGIN",
+    "TF-PLAINTEXT-PASSWORD-COMPARE", "AGENT-TOOL-RUNS-MODEL-INPUT", "AGENT-TOOL-FETCHES-ANY-URL",
+    "AGENT-TOOL-PATH-FROM-MODEL", "AGENT-TOOL-NO-APPROVAL", "AGENT-TOOL-OPEN-RECIPIENT", "AGENT-TOOL-RESULTS-UNTRUSTED",
 }
 
 
@@ -808,3 +812,44 @@ def test_secret_scanner_never_sends_secrets_out_to_be_verified(monkeypatch, tmp_
     monkeypatch.setattr(secrets, "run", lambda cmd, cwd, **k: calls.append(cmd) or Done())
     secrets.SecretsScanner()._detect_secrets(tmp_path)
     assert "--no-verify" in calls[0]
+
+
+AGENTDESK = Path(__file__).parent / "fixtures" / "agentdesk"
+
+
+def test_agent_tools_are_checked_for_what_they_let_the_model_do():
+    """Test pair 4 (AgentDesk) #21-#28: SQL and code from the model, any URL, any file, refunds and closures
+    without approval, sending to any address, tool results not marked as data."""
+    from code_reviewer.scanners.agent_tools import AgentToolsScanner
+    got = {(f.rule_id, f.severity.name, f.title.split("'")[1] if "'" in f.title else "")
+           for f in AgentToolsScanner().scan((AGENTDESK / "bad").resolve()).findings}
+    assert got == {("AGENT-TOOL-RUNS-MODEL-INPUT", "BLOCKER", "run_sql"),
+                   ("AGENT-TOOL-RUNS-MODEL-INPUT", "BLOCKER", "calculate"),
+                   ("AGENT-TOOL-FETCHES-ANY-URL", "BLOCKER", "fetch_url"),
+                   ("AGENT-TOOL-PATH-FROM-MODEL", "BLOCKER", "read_doc"),
+                   ("AGENT-TOOL-NO-APPROVAL", "HIGH", "issue_refund"),
+                   ("AGENT-TOOL-NO-APPROVAL", "HIGH", "close_account"),
+                   ("AGENT-TOOL-OPEN-RECIPIENT", "HIGH", "send_email"),
+                   ("AGENT-TOOL-RESULTS-UNTRUSTED", "HIGH", "")}
+
+
+def test_carefully_built_agent_tools_raise_nothing():
+    from code_reviewer.scanners.agent_tools import AgentToolsScanner
+    r = AgentToolsScanner().scan((AGENTDESK / "good").resolve())
+    assert r.findings == [] and "5 AI agent tool(s) checked" in r.detail
+
+
+def test_routes_see_role_dependencies_and_unsigned_webhooks():
+    from code_reviewer.scanners.routes import RoutesScanner
+    good = RoutesScanner(["/admin", "/refunds"]).scan((AGENTDESK / "good").resolve())
+    assert good.findings == []
+    bad = RoutesScanner(["/admin", "/refunds"]).scan((AGENTDESK / "bad").resolve())
+    assert ("ROUTE-WEBHOOK-NO-SIGNATURE", "HIGH") in {(f.rule_id, f.severity.name) for f in bad.findings}
+
+
+def test_ai_tracing_and_named_email_services_are_inventoried(tmp_path):
+    from code_reviewer.scanners.dataflows import DataFlowScanner
+    (tmp_path / "app.py").write_text('import os\nos.environ["LANGCHAIN_TRACING_V2"] = "true"\n'
+                                     'URL = "https://api.postmarkapp.com/email"\n')
+    names = {d["service"] for d in DataFlowScanner().scan(tmp_path).inventory}
+    assert names == {"LangSmith (AI tracing)", "Postmark (email)"}

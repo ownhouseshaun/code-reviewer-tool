@@ -29,6 +29,7 @@ PUBLIC_NAME = re.compile(
 SENSITIVE_NAME = re.compile(r"(?i)(^|/)(admin|export|internal|debug|backup|secrets?|keys?|approve|approval|grant)(/|$)")
 # A helper is a role check only if its own body compares a role (calling another helper is not enough).
 ROLE_COMPARE = re.compile(r"(\.role\s*(===|!==|==|!=)|\[['\"]role['\"]\]\s*(==|!=|\bin\b)|\brole\s+(not\s+)?in\b|"
+                          r"\.get\(\s*['\"]role['\"]\s*\)\s*(==|!=|not\s+in\b|in\b)|"
                           r"roles?\.includes\(|\.includes\([\w.]*\.role\b)")
 HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 NEXT_METHOD = re.compile(r"export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|"
@@ -37,6 +38,9 @@ PY_ROUTE = re.compile(r"^[ \t]*@(\w+)\.(get|post|put|patch|delete|route|api_rout
 EXPRESS_ROUTE = re.compile(r"\b(app|router|api|admin)\.(get|post|put|patch|delete|all)\(\s*['\"`]([^'\"`]+)['\"`]"
                            r"\s*,([^\n]*)")
 JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+WEBHOOK = re.compile(r"(?i)(^|/)webhooks?(/|$)")
+SIGNATURE_CHECK = re.compile(r"(?i)(hmac|compare_digest|timingSafeEqual|signature|construct_?event|svix|verify_?webhook|"
+                             r"x-hub-signature|webhook_?secret)")
 
 
 def _next_path(parts: list[str]) -> str:
@@ -155,7 +159,7 @@ class RoutesScanner(Scanner):
                 login = "none found"
             role = bool(self.role_re.search(body)) or (login == "middleware" and mw.checks_role)
             out.append({"framework": "Next.js", "method": method, "path": url, "file": r, "line": line,
-                        "login": login, "role": role})
+                        "login": login, "role": role, "signed": bool(SIGNATURE_CHECK.search(body))})
         return out
 
     def _python_routes(self, r: str, text: str) -> list[dict]:
@@ -190,7 +194,8 @@ class RoutesScanner(Scanner):
             else:
                 login = "none found"
             out.append({"framework": "FastAPI/Flask", "method": method, "path": m.group(3), "file": r,
-                        "line": text[:m.start()].count("\n") + 1, "login": login, "role": bool(self.role_re.search(body))})
+                        "line": text[:m.start()].count("\n") + 1, "login": login, "role": bool(self.role_re.search(body)),
+                        "signed": bool(SIGNATURE_CHECK.search(body))})
         return out
 
     def _express_routes(self, r: str, text: str) -> list[dict]:
@@ -242,6 +247,16 @@ class RoutesScanner(Scanner):
                     fix="Require a login (middleware, a router dependency or a check at the top of the handler); if "
                         "it must be public, keep it read-only and rate-limited, and say so in the profile notes.",
                     category="authorization", regulations=["POPIA-19", "ISO27001-A.8.3"]))
+            elif WEBHOOK.search(x["path"]) and x["login"] == "public by name" and x.get("signed") is False:
+                out.append(Finding(
+                    "ROUTE-WEBHOOK-NO-SIGNATURE", Severity.HIGH, f"Webhook does not check the sender's signature: {where}",
+                    x["file"], x["line"], "built-in", evidence=where,
+                    why="A webhook has to be open to the internet, so the signature is the only proof the request came "
+                        "from the real service. Without it anyone can send fake events (payments, emails, orders), "
+                        "and their content is acted on.",
+                    fix="Verify the provider's signature header with the shared secret (hmac.compare_digest) before "
+                        "reading the body, and reject anything that does not match.",
+                    category="authentication", regulations=["POPIA-19", "ISO27001-A.8.5"]))
             elif admin_type and x["login"] in ("middleware", "in handler") and not x["role"]:
                 out.append(Finding(
                     "ROUTE-NO-ROLE-CHECK", Severity.BLOCKER if by_profile else Severity.HIGH,

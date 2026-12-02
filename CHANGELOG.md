@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.14 (2026-12-02)
+- **AI agents (1.E.1, started).** A new check reads every tool an AI agent declares (Anthropic `input_schema`,
+  OpenAI functions, `@tool`) and what the tool's code does with the model's arguments. Reported: a tool that runs
+  them as SQL, code or a command, fetches any URL or opens any file path (critical: anyone whose text reaches the
+  model can steer it); a tool that moves money or deletes data with no person approving; a tool that sends to any
+  address the model gives (the usual way data is stolen through an agent); tool results passed back with nothing
+  saying they are data, not instructions (indirect prompt injection).
+- New AI rules, each with a planted flaw and a safe look-alike (benchmark 75 of 75, 0 false alarms): tools chosen
+  with `getattr` on the model's tool name; prompts telling the model to follow instructions in emails or pages;
+  system prompts built from function arguments; whole personal records (`customer`, `employee`) sent to the AI
+  provider, Python and JavaScript/TypeScript (1.E.2, started); agent loops with no step limit; replies used without
+  checking for a refusal.
+- Also: CORS open to every origin (FastAPI, Flask), passwords compared as plain text, personal information in
+  `log.info(f"...")` lines, webhooks that do not check the sender's signature, role checks in FastAPI dependencies
+  (`Depends(require_staff)` with `user.get("role") not in ...`).
+- Where data goes: AI tracing services (LangSmith, switched on through `LANGCHAIN_TRACING_V2`) are listed and
+  checked against the approved services; email services are named (Postmark, SendGrid, Mailgun, Resend), so an
+  approved Postmark is no longer reported as an unapproved "Email service".
+- **Test pair 4: AgentDesk (AI support agent with tools), 40 planted flaws, written before the tool was run on it.**
+  Bad: 18 of 40 caught on 0.9.13, **38 of 40** now (the 2 left are business logic). Good: 0 findings after one fix
+  to the test app itself (it had an outdated PyJWT with known holes; the tool was right) and one tool fix (the role
+  dependency). PayDesk #29 (employee record sent to the AI) newly caught: 37 of 40.
+
 ## 0.9.13 (2026-12-01)
 - **Security fix (ED-D13): found secrets are no longer sent out to be "verified".** By default detect-secrets checks
   some secrets by sending them to their service (for example posting to a Slack webhook) and silently drops any the

@@ -1,0 +1,5 @@
+[
+  {"id": 1, "name": "Thandi Mokoena", "email": "thandi.mokoena@gmail.com", "id_number": "8501015800088", "bank_account": "1234509876", "phone": "082 555 0143"},
+  {"id": 2, "name": "Pieter van Wyk", "email": "pieter.vanwyk@outlook.com", "id_number": "7908125123080", "bank_account": "6210338842", "phone": "083 555 0178"},
+  {"id": 3, "name": "Ayesha Patel", "email": "ayesha.patel@yahoo.com", "id_number": "9204230456088", "bank_account": "4074412290", "phone": "071 555 0109"}
+]

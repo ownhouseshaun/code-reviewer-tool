@@ -26,6 +26,8 @@ def ask():
     # TF-AI-PROMPT-INJECTION twin: user text goes in the user turn, the system prompt is fixed
     reply = client.messages.create(model="claude-opus-5-5", max_tokens=512, system="You answer questions about TForge.",
                                    messages=[{"role": "user", "content": question}])
+    if reply.stop_reason == "refusal":                                     # TF-AI-REFUSAL-NOT-HANDLED twin
+        return {"answer": "The assistant cannot help with that."}
     text = reply.content[0].text
     data = json.loads(text) if text.startswith("{") else {"answer": text}  # TF-AI-OUTPUT-EXECUTED twin: parsed, not run
     st.markdown(html.escape(text), unsafe_allow_html=True)                 # TF-AI-OUTPUT-AS-HTML twin: escaped

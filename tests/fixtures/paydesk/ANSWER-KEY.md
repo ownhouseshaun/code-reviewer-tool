@@ -126,3 +126,5 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   PD-F2).
 - **PD-F3, good practice not recognised:** logging `reply.model` and `reply.usage` was not counted as AI call
   logging, so the report suggested adding it. Suggestion only, never part of the result. Fixed in 0.9.10.
+- **After 0.9.14, command line, 2026-12-02:** #29 (the whole employee record sent to the AI provider) newly caught
+  (high): **37 of 40.** Still missed: #18, #28 (business logic); #10 still rated high rather than critical.

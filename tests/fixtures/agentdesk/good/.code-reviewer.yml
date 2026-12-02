@@ -1,0 +1,36 @@
+# code-reviewer project profile. Keep it in the project; review changes to it like code.
+
+project:
+  name: "AgentDesk"
+  owner: "Test Owner"
+  description: "Customer support AI agent for an online retailer: answers questions, looks up orders, issues refunds, closes accounts"
+
+stage: existing
+exposure: public
+users: [customers, staff]
+
+data:
+  personal_information: true
+  special_personal_information: false
+  children: false
+  financial: true
+  card_payments: false
+
+regions: [ZA]
+
+ai:
+  uses_ai: true
+  approved_providers: [Anthropic]
+  approved_models: [claude-sonnet-5-5]
+  ai_review: false
+
+approved_services: [Anthropic, Postmark]
+
+sensitive_routes: [/admin, /refunds]
+
+notes: "The agent can issue refunds and close accounts. Refunds over R500 and every account closure must be approved by a staff member."
+
+review:
+  strictness: strict
+  test_code: relaxed
+  skip_paths: []
