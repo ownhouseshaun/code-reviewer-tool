@@ -128,3 +128,5 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   logging, so the report suggested adding it. Suggestion only, never part of the result. Fixed in 0.9.10.
 - **After 0.9.14, command line, 2026-12-02:** #29 (the whole employee record sent to the AI provider) newly caught
   (high): **37 of 40.** Still missed: #18, #28 (business logic); #10 still rated high rather than critical.
+- **After 0.9.15, command line, 2026-12-02:** #10 now critical (column names from the keys of an object passed in):
+  **38 of 40 caught fully.** Still missed: #18, #28 (business logic). Good version: 0 findings.

@@ -242,7 +242,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             "personal": yn("personal"), "special": yn("special"), "children": yn("children"),
             "financial": yn("financial"), "cards": yn("cards"), "regions": f("regions", "ZA"),
             "uses_ai": yn("uses_ai"), "providers": f("providers"), "models": f("models"), "ai_review": yn("ai_review"),
-            "services": f("services"), "routes": f("routes"), "notes": f("notes"),
+            "services": f("services"), "routes": f("routes"), "staff_routes": f("staff_routes"), "notes": f("notes"),
             "gate": f("gate", "strict"), "test_code": f("test_code", "relaxed"), "skip": f("skip"),
         }
         store.save_profile(pid, profile_mod.render(answers))

@@ -69,6 +69,10 @@ class SemgrepScanner(Scanner):
         if scanned == 0 and any(True for _ in iter_files(root, CODE_SUFFIXES)):
             raise RuntimeError("Semgrep scanned 0 files although the project has code")
         findings, seen_ranges = [], {}
+        # Where two rules report the same flaw on the same code, the stricter one is kept.
+        rank = {"BLOCKER": 0, "CRITICAL": 0, "ERROR": 1, "HIGH": 1, "MED": 2, "WARNING": 2, "LOW": 3, "INFO": 3}
+        results.sort(key=lambda r: rank.get(str((r["extra"].get("metadata") or {}).get("tforge-severity")
+                                                or r["extra"].get("severity", "WARNING")).upper(), 2))
         for r in results:
             meta = r["extra"].get("metadata", {})
             rule = meta.get("report-as") or r["check_id"].split(".")[-1]

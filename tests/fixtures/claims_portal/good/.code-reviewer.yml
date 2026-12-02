@@ -35,6 +35,7 @@ ai:
 approved_services: [Anthropic]
 
 sensitive_routes: [/admin, /export]            # extra routes that must require login, e.g. [/billing, /export]
+staff_only_routes: [/claims/import, /claims/import-yaml]   # routes only staff or admins may use
 
 notes: ""                       # anything a reviewer should know; also given to the AI review as context
 

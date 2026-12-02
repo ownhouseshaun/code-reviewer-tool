@@ -136,6 +136,8 @@
         <p class="help">Secrets in tests are always full severity.</p></div>
       <div><label for="rt">Extra sensitive routes</label><input id="rt" type="text" name="routes" value="{{ a.routes }}">
         <p class="help">e.g. /billing, /export. Each must require login; if not, it is a BLOCKER.</p></div>
+      <div><label for="sr">Staff-only routes</label><input id="sr" type="text" name="staff_routes" value="{{ a.staff_routes }}">
+        <p class="help">e.g. /claims/import, /reports. Each must check the user's role; if not, it is a BLOCKER.</p></div>
       <div><label for="sk">Folders to leave out</label><input id="sk" type="text" name="skip" value="{{ a.skip }}">
         <p class="help">e.g. vendor, docs/generated. Listed in the report so nothing is hidden.</p></div>
     </div>

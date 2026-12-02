@@ -16,7 +16,8 @@ from code_reviewer.scanners.base import Scanner
 FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
 PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS",
-                 "TF-LOGIN-ENUMERATION-MESSAGE", "TF-AI-SYSTEM-PROMPT-FROM-ARG", "TF-AI-PERSONAL-RECORD-IN-PROMPT-JS"}  # report as their twin rule
+                 "TF-LOGIN-ENUMERATION-MESSAGE", "TF-AI-SYSTEM-PROMPT-FROM-ARG", "TF-AI-PERSONAL-RECORD-IN-PROMPT-JS",
+                 "TF-JS-SQL-NAMES-FROM-KEYS"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -309,7 +310,7 @@ def test_html_report_keeps_line_breaks_in_code():
 
 def test_obvious_placeholder_secrets_are_set_aside():
     from code_reviewer.scanners.secrets import _placeholder_secret
-    assert _placeholder_secret("text: 'Connect using api_key=sk-prod-a1b2c3d4e5f6g7h8 to fetch'")
+    assert _placeholder_secret("text: 'Connect using api_key=sk-prod-" + "a1b2c3d4e5f6g7h8 to fetch'")
     assert not _placeholder_secret("api_key=" + "Zq8" + "Lm2Vx9Rt4Wp7Ns3K")
 
 
@@ -853,3 +854,23 @@ def test_ai_tracing_and_named_email_services_are_inventoried(tmp_path):
                                      'URL = "https://api.postmarkapp.com/email"\n')
     names = {d["service"] for d in DataFlowScanner().scan(tmp_path).inventory}
     assert names == {"LangSmith (AI tracing)", "Postmark (email)"}
+
+
+def test_staff_only_routes_from_the_profile_need_a_role_check():
+    """Claims Portal #25: the imports are staff-only, which their names cannot show; the owner lists them."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    staff = ["/claims/import", "/claims/import-yaml"]
+    bad = Path(__file__).parent / "fixtures" / "claims_portal" / "bad"
+    got = {(f.rule_id, f.severity.name, f.title.split(": ")[-1])
+           for f in RoutesScanner(["/admin", "/export"], staff).scan(bad.resolve()).findings}
+    assert {("ROUTE-NO-ROLE-CHECK", "BLOCKER", "POST /claims/import"),
+            ("ROUTE-NO-ROLE-CHECK", "BLOCKER", "POST /claims/import-yaml")} <= got
+    good = Path(__file__).parent / "fixtures" / "claims_portal" / "good"
+    assert RoutesScanner(["/admin", "/export"], staff).scan(good.resolve()).findings == []
+
+
+def test_profile_keeps_staff_only_routes(tmp_path):
+    from code_reviewer import profile
+    text = profile.render({"name": "x", "staff_routes": "/claims/import, /reports"})
+    (tmp_path / ".code-reviewer.yml").write_text(text)
+    assert profile.load(tmp_path).staff_only_routes == ["/claims/import", "/reports"]

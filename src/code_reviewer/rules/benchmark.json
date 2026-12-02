@@ -1,9 +1,9 @@
 {
- "version": "0.9.14",
- "rules": 75,
- "caught": 75,
+ "version": "0.9.15",
+ "rules": 76,
+ "caught": 76,
  "missed": [],
- "safe_twins_checked": 75,
+ "safe_twins_checked": 76,
  "false_alarms": 0,
  "false_alarm_details": []
 }

@@ -54,6 +54,7 @@ ai:
 approved_services: {services}
 
 sensitive_routes: {routes}            # extra routes that must require login, e.g. [/billing, /export]
+staff_only_routes: {staff_routes}     # routes only staff or admins may use: each must check the role, e.g. [/claims/import]
 
 notes: {notes}                       # anything a reviewer should know; also given to the AI review as context
 
@@ -100,6 +101,7 @@ class Profile:
     ai: dict = field(default_factory=dict)
     approved_services: list[str] | None = None   # None = not declared, so not enforced
     sensitive_routes: list[str] = field(default_factory=list)
+    staff_only_routes: list[str] = field(default_factory=list)
     notes: str = ""
     description: str = ""
     strictness: str = "strict"     # strict (default: fail at MED) | standard (owner's choice: fail at HIGH)
@@ -189,6 +191,7 @@ def load(root: Path) -> Profile:
                 p.problems.append(f"ai.{k} is empty, so that check is off until the owner fills it in.")
     p.approved_services = _as_list(raw["approved_services"]) if raw.get("approved_services") else None
     p.sensitive_routes = _as_list(raw.get("sensitive_routes"))
+    p.staff_only_routes = _as_list(raw.get("staff_only_routes"))
     p.notes = str(raw.get("notes") or "")
     p.description = str(proj.get("description") or "")
     rv = raw.get("review") or {}
@@ -233,7 +236,7 @@ def render(answers: dict[str, str]) -> str:
     a.setdefault("test_code", "relaxed")
     a["gate"] = a["gate"].strip().lower() if a["gate"].strip().lower() in ("standard", "strict") else "strict"
     a["test_code"] = a["test_code"].strip().lower() if a["test_code"].strip().lower() in ("relaxed", "strict") else "relaxed"
-    for k in ("users", "regions", "providers", "models", "services", "routes", "skip"):
+    for k in ("users", "regions", "providers", "models", "services", "routes", "staff_routes", "skip"):
         a[k] = _ylist(a.get(k, ""))
     for k in ("name", "owner", "description", "notes"):
         a[k] = yaml.safe_dump(a.get(k, ""), default_style='"').strip()
@@ -276,6 +279,7 @@ def to_answers(p: "Profile", description: str | None = None) -> dict[str, str]:
         "regions": ", ".join(p.regions), "uses_ai": yn(p.ai.get("uses_ai", True)),
         "providers": ", ".join(p.ai.get("approved_providers") or []),
         "models": ", ".join(p.ai.get("approved_models") or []), "ai_review": yn(p.ai.get("ai_review")),
-        "services": ", ".join(p.approved_services or []), "routes": ", ".join(p.sensitive_routes), "notes": p.notes,
+        "services": ", ".join(p.approved_services or []), "routes": ", ".join(p.sensitive_routes),
+        "staff_routes": ", ".join(p.staff_only_routes), "notes": p.notes,
         "gate": p.strictness, "test_code": p.test_code, "skip": ", ".join(p.skip_paths),
     }
