@@ -109,4 +109,10 @@ for an approval step.
 - Good version: **0 findings.** The good version names the customer fields it sends to the AI
   (`customer['first_name']`, `customer['tier']`) rather than serialising the whole record: the tool cannot prove a
   serialised record holds only safe fields, so it reports it.
-- Fixed: AD-F1, AD-D1 to AD-D10. The web app run should confirm this.
+- Fixed: AD-F1, AD-D1 to AD-D10.
+
+**Web app in Docker, code-reviewer 0.9.14, 2026-12-02 (current baseline):**
+- Bad version: Blocked: 22 critical, 32 high, 4 medium, 4 low (Trivy adds critical ratings for the old libraries;
+  14 AI safety weaknesses reported). The full report was not kept, so it was not scored flaw by flaw; the counts
+  match the command-line run of 38 of 40 plus Trivy.
+- Good version: **Ready to release, 0 findings.**
