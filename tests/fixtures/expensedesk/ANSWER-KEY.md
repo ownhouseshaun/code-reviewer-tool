@@ -95,6 +95,14 @@ in Docker is the official baseline):
   value, and detect-secrets dropped the finding. The command line had no internet access, so it kept it. Fixed in
   0.9.13 with `--no-verify`: found secrets never leave the machine, and a rejected one is still reported.
 
+**Web app in Docker, code-reviewer 0.9.13, 2026-12-02 (current baseline):**
+- Bad version: Blocked: 18 critical, 32 high, 2 medium, 6 low. **Caught 36 of 40 fully, at the right severity or
+  higher; 0 partly; 0 too low; 4 missed, all business logic (#14, #20, #26, #28).** #11 (Slack webhook) is now a
+  critical committed secret.
+- Good version: **Ready to release**, 0 at medium or above (5 low: Bandit notes on test passwords and a fixed
+  `subprocess` call).
+- Every tool defect this test pair found (ED-F1, ED-D1 to ED-D13) is fixed.
+
 ## What the test found wrong in the tool
 
 - **ED-F1, false alarms (good version):** open redirect reported for `HttpResponseRedirect(f"/claims/{claim.pk}/")`
