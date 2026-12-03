@@ -22,6 +22,9 @@ class Severity(IntEnum):
             "MEDIUM": "MED", "MODERATE": "MED", "MED": "MED", "WARNING": "MED",
             "HIGH": "HIGH", "ERROR": "HIGH",
             "CRITICAL": "BLOCKER", "BLOCKER": "BLOCKER",
+            # A published vulnerability whose severity has not been rated yet (Trivy "UNKNOWN", common for Go
+            # advisories) cannot be shown to be minor, so it counts as HIGH, never as low or as no finding.
+            "UNKNOWN": "HIGH", "UNRATED": "HIGH", "NONE": "HIGH",
         }
         key = aliases.get(value.strip().upper())
         if key is None:

@@ -1,2 +1,2 @@
-__version__ = "0.9.16"
+__version__ = "0.9.17"
 MIN_PYTHON = (3, 14)

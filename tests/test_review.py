@@ -902,3 +902,23 @@ def test_go_routes_are_linked_to_their_middleware_and_login_checks():
             ("ROUTE-NO-ROLE-CHECK", "BLOCKER", "ANY /admin/loans/approve")} <= got
     good = RoutesScanner(["/admin", "/reports/export"]).scan((LOANDESK / "good").resolve())
     assert good.findings == [] and {x["login"] for x in good.routes} == {"middleware", "public by name"}
+
+
+def test_unrated_vulnerabilities_count_as_high():
+    """LoanDesk web run: Trivy rates some Go advisories UNKNOWN, which crashed the whole dependency check."""
+    assert Severity.parse("UNKNOWN") == Severity.HIGH
+
+
+def test_trivy_result_with_an_unrated_vulnerability_is_reported_not_crashed(monkeypatch, tmp_path):
+    from code_reviewer.scanners import deps
+    out = {"Results": [{"Target": "go.mod", "Vulnerabilities": [
+        {"PkgName": "golang.org/x/net", "InstalledVersion": "v0.0.0-2020", "VulnerabilityID": "GO-2024-1",
+         "Severity": "UNKNOWN", "Title": "an unrated advisory", "FixedVersion": "0.33.0"}]}]}
+
+    class Done:
+        returncode, stdout, stderr = 0, json.dumps(out), ""
+    monkeypatch.setattr(deps, "run", lambda cmd, cwd, **k: Done())
+    monkeypatch.setattr(deps, "tool_cmd", lambda name: ["trivy"])
+    (tmp_path / "go.mod").write_text("module x\n")
+    r = deps.TrivyScanner().scan(tmp_path)
+    assert [(f.rule_id, f.severity.name) for f in r.findings] == [("DEP-golang.org/x/net@v0.0.0-2020", "HIGH")]
