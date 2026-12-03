@@ -142,6 +142,16 @@ class HygieneScanner(Scanner):
                         "HYG-DOCKER-ROOT", Severity.MED, "Container runs as root", rel(root, p), None, "built-in",
                         why="If the app is broken into, the attacker gets root inside the container.",
                         fix="Add a non-root user and a `USER` line near the end.", category="configuration"))
+                froms = [(i, ln) for i, ln in enumerate(text.splitlines(), 1) if re.match(r"\s*FROM\s", ln, re.I)]
+                if froms and BUILD_IMAGE.search(froms[-1][1]):
+                    f.append(Finding(
+                        "HYG-DOCKER-BUILD-IMAGE", Severity.MED, "The running container is a full build image",
+                        rel(root, p), froms[-1][0], "built-in", evidence=froms[-1][1].strip()[:80],
+                        why="The final image still has the compiler, package tools and source code, so anyone who gets "
+                            "into the container has far more to work with, and there is much more software to patch.",
+                        fix="Build in one stage and copy only the program into a small runtime image (distroless, "
+                            "alpine, or scratch for Go), as a non-root user.",
+                        category="configuration", regulations=["ISO27001-A.8.9"]))
                 cmds = [(i, ln) for i, ln in enumerate(text.splitlines(), 1) if re.match(r"\s*(CMD|ENTRYPOINT)\b", ln, re.I)]
                 if cmds and DEV_SERVER.search(cmds[-1][1]):
                     f.append(Finding(
@@ -155,6 +165,8 @@ class HygieneScanner(Scanner):
         return ScannerResult(self.name, self.covers, Status.RAN, "", f)
 
 
+BUILD_IMAGE = re.compile(r"(?i)^\s*FROM\s+(?:--platform=\S+\s+)?(?:docker\.io/)?(?:library/)?(golang|rust|maven|gradle|"
+                         r"mcr\.microsoft\.com/dotnet/sdk|eclipse-temurin:[^\s]*jdk|openjdk:[^\s]*jdk)[:@\s]")
 DEV_SERVER = re.compile(r"(?i)\brunserver\b|flask[\"',\s]+run\b|--reload\b|\bnext[\"',\s]+dev\b|"
                         r"\bnpm[\"',\s]+run[\"',\s]+dev\b|\bnodemon\b|\bvite[\"',\s]*$")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")

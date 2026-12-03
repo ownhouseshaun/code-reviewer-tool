@@ -1,0 +1,491 @@
+# Go (net/http, database/sql, golang-jwt). Found by test pair 5 (LoanDesk), each with a planted flaw and a safe
+# look-alike in the benchmark. Request data: r.URL.Query(), r.FormValue, r.PostFormValue, r.Header, uploaded file
+# names (FileHeader.Filename).
+rules:
+  - id: TF-GO-SQL-FROM-REQUEST
+    languages: [go]
+    severity: ERROR
+    message: Request data flows into an SQL string
+    mode: taint
+    pattern-sources:
+      - pattern: $R.URL.Query().Get(...)
+      - pattern: $R.FormValue(...)
+      - pattern: $R.PostFormValue(...)
+      - pattern: $R.Header.Get(...)
+    pattern-sanitizers:
+      - pattern: $MAP[$K]
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Query($Q, ...)
+              - pattern: $DB.QueryRow($Q, ...)
+              - pattern: $DB.Exec($Q, ...)
+              - pattern: $DB.QueryContext($CTX, $Q, ...)
+              - pattern: $DB.QueryRowContext($CTX, $Q, ...)
+              - pattern: $DB.ExecContext($CTX, $Q, ...)
+          - focus-metavariable: $Q
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: The caller controls part of the SQL text (a search term, a sort column) and can read or change any data in
+        the database.
+      fix: Use placeholders ($1) for values; map sort columns through a fixed map (sortColumns[name]).
+
+  - id: TF-GO-SQL-SPRINTF
+    languages: [go]
+    severity: ERROR
+    message: SQL built with fmt.Sprintf
+    pattern-either:
+      - pattern: $DB.$M(fmt.Sprintf(...), ...)
+      - pattern: |
+          $Q := fmt.Sprintf($F, ...)
+          ...
+          $DB.$M($Q, ...)
+    metadata:
+      tforge-severity: BLOCKER
+      report-as: TF-GO-SQL-FROM-REQUEST
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: Values formatted into the SQL text become part of the query; if any comes from a user, they control it.
+      fix: Use placeholders ($1, $2) and pass the values as arguments.
+
+  - id: TF-GO-SHELL
+    languages: [go]
+    severity: ERROR
+    message: Shell command built at run time (sh -c)
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command("sh", "-c", $X)
+          - pattern: exec.Command("bash", "-c", $X)
+          - pattern: exec.Command("/bin/sh", "-c", $X)
+          - pattern: exec.CommandContext($C, "sh", "-c", $X)
+      - pattern-not: exec.Command("sh", "-c", "...")
+      - pattern-not: exec.Command("bash", "-c", "...")
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: The whole string goes to the shell; any ; | $() in the variable runs another command as the server.
+      fix: Call the program directly with separate arguments (exec.Command("generate-report", "--month", m)) after
+        checking the value against a strict pattern.
+
+  - id: TF-GO-PATH-TRAVERSAL
+    languages: [go]
+    severity: ERROR
+    message: A file path is built from request data (path traversal)
+    mode: taint
+    pattern-sources:
+      - pattern: $R.URL.Query().Get(...)
+      - pattern: $R.FormValue(...)
+      - pattern: $H.Filename
+    pattern-sinks:
+      - pattern: filepath.Join(...)
+      - pattern: path.Join(...)
+      - pattern: os.Open(...)
+      - pattern: os.ReadFile(...)
+      - pattern: os.WriteFile(...)
+      - pattern: os.Create(...)
+      - pattern: http.ServeFile($W, $REQ, $P)
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: A name such as ../../config.go reads or overwrites any file the server can reach; for uploads, the caller
+        chooses where the file lands.
+      fix: Never use a name from the request as a path. Store uploads under a generated name and look files up by an
+        ID the owner is checked against.
+
+  - id: TF-GO-SSRF
+    languages: [go]
+    severity: ERROR
+    message: The server fetches a URL taken from the request (SSRF)
+    mode: taint
+    pattern-sources:
+      - pattern: $R.URL.Query().Get(...)
+      - pattern: $R.FormValue(...)
+      - pattern: $R.PostFormValue(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($U)
+              - pattern: http.Post($U, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $C.Get($U)
+                      - pattern: $C.Post($U, ...)
+                  - metavariable-regex:
+                      metavariable: $C
+                      regex: (?i)^(\w*client|\w*Client)$
+              - pattern: http.NewRequest($M, $U, ...)
+              - pattern: http.NewRequestWithContext($CTX, $M, $U, ...)
+          - focus-metavariable: $U
+    metadata:
+      tforge-severity: BLOCKER
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: The caller chooses where the server connects, including internal services and cloud metadata addresses.
+      fix: Only fetch hosts on a fixed allow-list over https, after parsing the URL; refuse redirects.
+
+  - id: TF-GO-TLS-OFF
+    languages: [go]
+    severity: ERROR
+    message: TLS certificate checking is turned off (InsecureSkipVerify)
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+    metadata:
+      tforge-severity: HIGH
+      category: transport
+      regulations: [POPIA-19, ISO27001-A.8.21]
+      why: Anyone on the network path can impersonate the server and read or change the traffic.
+      fix: Remove InsecureSkipVerify; add the internal CA to RootCAs if needed.
+
+  - id: TF-GO-DB-NO-TLS
+    languages: [go, python, javascript, typescript]
+    severity: WARNING
+    message: Database connection with TLS switched off (sslmode=disable)
+    pattern-regex: (?i)["'`][a-z]+://[^"'`\s]*@[^"'`\s]*[?&]sslmode=disable
+    metadata:
+      tforge-severity: HIGH
+      category: transport
+      regulations: [POPIA-19, ISO27001-A.8.21]
+      why: Passwords and personal records travel between the app and the database unencrypted, readable by anyone on
+        the network path.
+      fix: Use sslmode=verify-full with the database's CA certificate.
+
+  - id: TF-GO-WEAK-PASSWORD-HASH
+    languages: [go]
+    severity: ERROR
+    message: Password hashed with MD5 or SHA-1
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: md5.Sum([]byte($P))
+              - pattern: sha1.Sum([]byte($P))
+              - pattern: sha256.Sum256([]byte($P))
+          - metavariable-regex:
+              metavariable: $P
+              regex: (?i).*(pass|pwd|pw)$
+      - patterns:
+          - pattern-inside: |
+              func $FN(...) $RET {
+                ...
+              }
+          - pattern-either:
+              - pattern: md5.Sum(...)
+              - pattern: sha1.Sum(...)
+              - pattern: sha256.Sum256(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: (?i).*pass(word)?.*
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      regulations: [POPIA-19, ISO27001-A.8.24]
+      why: Fast hashes can be guessed billions of times a second; a leaked user table gives away most passwords.
+      fix: Use bcrypt (golang.org/x/crypto/bcrypt) or argon2id.
+
+  - id: TF-GO-INSECURE-RANDOM
+    languages: [go]
+    severity: ERROR
+    message: math/rand used for a token, code or key
+    patterns:
+      - pattern-either:
+          - pattern: $V := <... rand.$F(...) ...>
+          - pattern: '&http.Cookie{..., Value: <... rand.$F(...) ...>, ...}'
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(Int|Intn|Int31|Int31n|Int63|Int63n|Uint32|Uint64|Float32|Float64|Perm|IntN|N)$
+    metadata:
+      tforge-severity: HIGH
+      category: cryptography
+      regulations: [POPIA-19, ISO27001-A.8.24]
+      why: math/rand is predictable, so reset codes, CSRF tokens and session values made with it can be guessed.
+      fix: Use crypto/rand (rand.Read into a 32-byte buffer, then hex or base64).
+
+  - id: TF-GO-COOKIE-NO-FLAGS
+    languages: [go]
+    severity: WARNING
+    message: Cookie set without HttpOnly or Secure
+    patterns:
+      - pattern: '&http.Cookie{...}'
+      - pattern-not: '&http.Cookie{..., HttpOnly: true, ..., Secure: true, ...}'
+      - pattern-not: '&http.Cookie{..., Secure: true, ..., HttpOnly: true, ...}'
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: Without HttpOnly any script on the page can read it; without Secure it is sent over plain http.
+      fix: Set HttpOnly, Secure and SameSite (http.SameSiteStrictMode or Lax) on every cookie.
+
+  - id: TF-GO-JWT-NO-EXPIRY
+    languages: [go]
+    severity: WARNING
+    message: Login token issued without an expiry
+    patterns:
+      - pattern: jwt.NewWithClaims($M, jwt.MapClaims{...})
+      - pattern-not: 'jwt.NewWithClaims($M, jwt.MapClaims{..., "exp": $E, ...})'
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: A stolen token works for ever, and logging out or changing the password does not end the session.
+      fix: Add "exp" (for example one hour) and "aud", and require both when parsing.
+
+  - id: TF-GO-JWT-NO-ALG-CHECK
+    languages: [go]
+    severity: WARNING
+    message: Token parsed without fixing the signing method
+    patterns:
+      - pattern-either:
+          - pattern: jwt.Parse($T, $KF)
+          - pattern: jwt.ParseWithClaims($T, $C, $KF)
+      - pattern-not-inside: |
+          jwt.Parse($T, func($TOK *jwt.Token) ($R, error) {
+            ...
+            $TOK.Method
+            ...
+          })
+    metadata:
+      tforge-severity: HIGH
+      category: authentication
+      regulations: [POPIA-19, ISO27001-A.8.5]
+      why: The key function accepts whatever algorithm the token claims, and no audience or expiry is required. With
+        the old dgrijalva/jwt-go this allows forged tokens (CVE-2020-26160).
+      fix: Use golang-jwt/jwt v5 with jwt.WithValidMethods([]string{"HS256"}), jwt.WithAudience and
+        jwt.WithExpirationRequired.
+
+  - id: TF-GO-JWT-HARDCODED-SECRET
+    languages: [go]
+    severity: ERROR
+    message: Token signing secret written in the code
+    patterns:
+      - pattern-either:
+          - pattern: $V = []byte("...")
+          - pattern: $V := []byte("...")
+          - pattern: var $V = []byte("...")
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*(jwt|secret|signing|hmac|key).*
+    metadata:
+      tforge-severity: BLOCKER
+      category: secrets
+      regulations: [POPIA-19, ISO27001-A.5.17]
+      why: Anyone with a copy of the code can sign their own tokens and log in as any user, including an admin.
+      fix: Read the secret from the environment or a secret store and refuse to start without it.
+
+  - id: TF-GO-PII-IN-LOGS
+    languages: [go]
+    severity: WARNING
+    message: Personal information or a credential written to logs
+    patterns:
+      - pattern-either:
+          - pattern: log.Printf($FMT, ..., $X, ...)
+          - pattern: log.Println(..., $X, ...)
+          - pattern: fmt.Printf($FMT, ..., $X, ...)
+          - pattern: slog.$L($MSG, ..., $X, ...)
+      - metavariable-regex:
+          metavariable: $X
+          regex: (?i)^[\w.\[\]"]*(email|phone|mobile|idnumber|id_number|identity|passport|password|token|secret|apikey|bank|account|salary|signed|code)[\w\]"]*$
+    metadata:
+      tforge-severity: MED
+      category: privacy
+      regulations: [POPIA-19, POPIA-14, ISO42001-A.6.2.8]
+      why: Logs are kept longer and protected less than the database; personal information and credentials in them
+        leak easily.
+      fix: Log an internal ID instead (slog.Info("login ok", "user_id", id)). Never log tokens or codes.
+
+  - id: TF-GO-ERROR-TO-CLIENT
+    languages: [go]
+    severity: WARNING
+    message: Internal error text returned to the caller
+    pattern-either:
+      - pattern: http.Error($W, $E.Error(), ...)
+      - pattern: http.Error($W, fmt.Sprintf(...), ...)
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: Database errors and query text tell an attacker table names, columns and how to shape an injection.
+      fix: Log the error server-side and return a fixed message ("server error").
+
+  - id: TF-GO-AUTH-ERROR-IGNORED
+    languages: [go]
+    severity: ERROR
+    message: The login check's error is thrown away
+    patterns:
+      - pattern: $U, _ := $F(...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: (?i).*(currentuser|current_user|auth|session|verify|login|parsetoken|getuser).*
+    metadata:
+      tforge-severity: BLOCKER
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: When the session is missing or forged the function returns an error, which is ignored, so the handler
+        carries on for anyone.
+      fix: Check the error and stop with 401 (or wrap the route in login middleware).
+
+  - id: TF-GO-MASS-ASSIGNMENT
+    languages: [go]
+    severity: ERROR
+    message: Fields the caller must not set are taken from the request body
+    patterns:
+      - pattern-inside: |
+          $DEC.Decode(&$C)
+          ...
+      - pattern: $DB.$M(..., $C.$FIELD, ...)
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: ^(Role|IsAdmin|Admin|IsStaff|Status|Approved|ApprovedBy|Balance|CreditLimit|Owner|OwnerID)$
+    metadata:
+      tforge-severity: HIGH
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: The whole body is decoded into a struct that includes privileged fields, so a customer can make
+        themselves an admin or approve their own record.
+      fix: Decode into a small struct with only the fields the user may change, and take IDs from the session.
+
+  - id: TF-GO-TEMPLATE-HTML
+    languages: [go]
+    severity: WARNING
+    message: Text marked as safe HTML (template.HTML)
+    patterns:
+      - pattern: template.HTML($X)
+      - pattern-not: template.HTML("...")
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: template.HTML switches off escaping, so a script in the text runs in every viewer's session.
+      fix: Pass the plain string; html/template escapes it.
+
+  - id: TF-GO-OPEN-REDIRECT
+    languages: [go]
+    severity: WARNING
+    message: Redirect to an address taken from the request (open redirect)
+    mode: taint
+    pattern-sources:
+      - pattern: $R.URL.Query().Get(...)
+      - pattern: $R.FormValue(...)
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-inside: |
+              if <... strings.HasPrefix($X, "/") ...> {
+                ...
+              }
+          - pattern: $X
+      - pattern: url.Parse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: http.Redirect($W, $REQ, $U, ...)
+          - focus-metavariable: $U
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: A link on the real site sends users on to an attacker's page, which makes phishing look trusted.
+      fix: Allow only same-site paths (starts with one slash, no //, no backslash), or an allow-list.
+
+  - id: TF-GO-PPROF-EXPOSED
+    languages: [go]
+    severity: WARNING
+    message: Profiling endpoints (net/http/pprof) registered on the server
+    pattern-regex: import\s+(\(\s*[^)]*)?_\s+"net/http/pprof"
+    metadata:
+      tforge-severity: HIGH
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: Importing net/http/pprof adds /debug/pprof to the default server, so anyone can read memory, goroutine
+        dumps and running profiles, which can include secrets.
+      fix: Remove the import, or serve pprof on a separate, internal-only listener.
+
+  - id: TF-GO-CORS-ANY-ORIGIN
+    languages: [go]
+    severity: WARNING
+    message: CORS allows every origin
+    pattern: $W.Header().Set("Access-Control-Allow-Origin", "*")
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: Any website can call the API from a visitor's browser.
+      fix: Return the request's Origin only if it is on a fixed list.
+
+  - id: TF-GO-SERVER-NO-TIMEOUTS
+    languages: [go]
+    severity: WARNING
+    message: HTTP server started with no timeouts
+    pattern-either:
+      - pattern: http.ListenAndServe(...)
+      - pattern: http.ListenAndServeTLS(...)
+    metadata:
+      tforge-severity: MED
+      category: configuration
+      regulations: [ISO27001-A.8.9]
+      why: http.ListenAndServe has no read or write timeouts, so slow clients can hold connections open until the
+        server runs out of them.
+      fix: Use an http.Server with ReadHeaderTimeout, ReadTimeout, WriteTimeout and IdleTimeout.
+
+  - id: TF-GO-UPLOAD-NO-LIMIT
+    languages: [go]
+    severity: WARNING
+    message: Uploaded file read with no size limit
+    patterns:
+      - pattern-inside: |
+          $F, $H, $E := $R.FormFile(...)
+          ...
+      - pattern-not-inside: |
+          $R.Body = http.MaxBytesReader(...)
+          ...
+      - pattern: io.ReadAll($F)
+    metadata:
+      tforge-severity: MED
+      category: injection
+      regulations: [ISO27001-A.8.28]
+      why: The whole file goes into memory, however large, and nothing checks its type.
+      fix: Wrap the body in http.MaxBytesReader and check the type with http.DetectContentType.
+
+  - id: TF-GO-UPLOAD-WORLD-READABLE
+    languages: [go]
+    severity: WARNING
+    message: Uploaded file saved readable by everyone, with no type check
+    patterns:
+      - pattern-inside: |
+          $F, $H, $E := $R.FormFile(...)
+          ...
+      - pattern-either:
+          - pattern: os.WriteFile($P, $D, 0644)
+          - pattern: os.WriteFile($P, $D, 0666)
+          - pattern: os.WriteFile($P, $D, 0o644)
+    metadata:
+      tforge-severity: HIGH
+      category: injection
+      regulations: [POPIA-19, ISO27001-A.8.28]
+      why: Any file type is stored (HTML, scripts) and every user on the machine can read customers' payslips.
+      fix: Check the type (http.DetectContentType), save with mode 0600 under a generated name.
+
+  - id: TF-GO-UPLOAD-PUBLIC-DIR
+    languages: [go]
+    severity: WARNING
+    message: Uploads stored inside a public web folder
+    patterns:
+      - pattern-either:
+          - pattern: $V = "$P"
+          - pattern: $V := "$P"
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*upload.*
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i).*(static|public|www|wwwroot|htdocs)/.*
+    metadata:
+      tforge-severity: HIGH
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: Files in a public web folder are served to anyone without a login check, so payslips and IDs can be
+        downloaded by guessing their names.
+      fix: Store uploads outside the web root and serve them through a handler that checks the owner.

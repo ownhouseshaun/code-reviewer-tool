@@ -162,6 +162,9 @@ def _false_positive(path: Path, item: dict, line: str) -> str:
             return f"placeholder value {values[0]!r}"
         if values and all(len(v.split()) >= 4 for v in values):
             return "the value is a sentence of text, not a credential"
+    if kind == "Hex High Entropy String" and path.name == ".code-reviewer-baseline.json" \
+            and re.fullmatch(r'\s*"fingerprint"\s*:\s*"[0-9a-f]{16}",?\s*', line):
+        return "a finding's fingerprint in the accepted-findings file, not a credential"
     if kind == "Basic Auth Credentials":
         # user:password@host in a connection address: only the password part decides (change-me in .env.example).
         pw = re.search(r"://[^:/\s'\"@]+:([^@\s'\"]+)@", line)

@@ -92,3 +92,13 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
   JavaScript only.
 - **LD-D4, data sent to an outside service:** the SA ID number in the Twilio message (#23) is not traced.
 - Good behaviour confirmed: a project in a language without rules is reported as **Incomplete**, never as Ready.
+
+**After the 0.9.16 Go support, command line, 2026-12-03 (gitleaks installed; no Trivy):**
+- Bad version: Blocked: 21 critical, 36 high, 1 medium. **Caught 37 of 40 fully, at the right severity or higher;
+  2 only partly (#23: Twilio reported as unapproved, the ID number in the message not traced, the 1.E.2 data-flow
+  gap; #40: `.gitignore` reported, the vulnerable Go modules need Trivy, which the web app runs); 1 missed (#18,
+  business logic).** #19 and #20 share one finding on the same `fmt.Sprintf` line.
+- Good version: **0 findings** and no longer Incomplete (one change to the test app: `/continue` now sits behind
+  `requireLogin`, because a route with no login check whose name does not say it is public is reported).
+- Fixed: LD-D1 (25 Go rules), LD-D2 (Go routes and middleware), LD-D3 (Go database password and JWT secret).
+  LD-D4 (data sent inside an outside call) remains part of 1.E.2.

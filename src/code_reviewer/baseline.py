@@ -1,4 +1,9 @@
-"""Accepted findings (exceptions). Each needs a reason, an owner and an expiry date: nothing is accepted forever."""
+"""Accepted findings (exceptions). Each needs a reason, an owner and an expiry date: nothing is accepted forever.
+
+Two kinds. A known issue (the default) is a real problem that will be fixed later; BLOCKERs can never be parked
+this way. A false alarm ("kind": "false-alarm") is a finding a person has checked and found is not a real problem,
+for example a made-up key in an old test file kept in git history. It can cover any severity, but it must say why
+in "reason", and every accepted false alarm is listed in both reports, so nothing is hidden."""
 
 from __future__ import annotations
 
@@ -22,6 +27,9 @@ def load(root: Path) -> tuple[dict[str, dict], list[str]]:
         if missing:
             problems.append(f"entry {i} ignored: missing {', '.join(missing)}")
             continue
+        if e.get("kind", "known-issue") not in ("known-issue", "false-alarm"):
+            problems.append(f"entry {i} ignored: kind must be known-issue or false-alarm")
+            continue
         try:
             if date.fromisoformat(e["expires"]) < date.today():
                 problems.append(f"entry {i} ({e['rule_id']}) expired on {e['expires']}")
@@ -34,10 +42,12 @@ def load(root: Path) -> tuple[dict[str, dict], list[str]]:
 
 
 def split(findings: list[Finding], accepted: dict[str, dict]):
-    """BLOCKERs are never parked: an entry for one is ignored and the finding stays open."""
+    """BLOCKERs are never parked as known issues: such an entry is ignored and the finding stays open. A checked
+    false alarm can cover any severity; it is listed in both reports."""
     open_, ok = [], []
     for f in findings:
-        if f.fingerprint in accepted and f.severity != Severity.BLOCKER:
+        e = accepted.get(f.fingerprint)
+        if e and e.get("rule_id") == f.rule_id and (f.severity != Severity.BLOCKER or e.get("kind") == "false-alarm"):
             ok.append((f, accepted[f.fingerprint]))
         else:
             open_.append(f)

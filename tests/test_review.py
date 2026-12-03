@@ -17,7 +17,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "vulnerable_app"
 
 PLANTED_TWINS = {"TF-JS-SQL-FROM-REQUEST", "TF-JS-SQL-TEMPLATE", "TF-PII-OBJECT-IN-LOGS-JS",
                  "TF-LOGIN-ENUMERATION-MESSAGE", "TF-AI-SYSTEM-PROMPT-FROM-ARG", "TF-AI-PERSONAL-RECORD-IN-PROMPT-JS",
-                 "TF-JS-SQL-NAMES-FROM-KEYS"}  # report as their twin rule
+                 "TF-JS-SQL-NAMES-FROM-KEYS", "TF-GO-SQL-SPRINTF"}  # report as their twin rule
 PLANTED = {
     "TF-TOKEN-IN-URL", "TF-LOGIN-USER-ENUMERATION", "TF-SQL-STRING-BUILD", "TF-UNRESTRICTED-UPDATE-PATCH",
     "TF-WEAK-ENCODING-AS-ENCRYPTION", "TF-REQUESTS-VERIFY-FALSE", "TF-PLAINTEXT-SECRET-FILE",
@@ -45,6 +45,7 @@ PLANTED = {
     "TF-AI-TOOL-DISPATCH-GETATTR", "TF-AI-FOLLOW-UNTRUSTED-INSTRUCTIONS", "TF-CORS-ANY-ORIGIN",
     "TF-PLAINTEXT-PASSWORD-COMPARE", "AGENT-TOOL-RUNS-MODEL-INPUT", "AGENT-TOOL-FETCHES-ANY-URL",
     "AGENT-TOOL-PATH-FROM-MODEL", "AGENT-TOOL-NO-APPROVAL", "AGENT-TOOL-OPEN-RECIPIENT", "AGENT-TOOL-RESULTS-UNTRUSTED",
+    "HYG-DOCKER-BUILD-IMAGE", "TF-GO-SQL-FROM-REQUEST", "TF-GO-SHELL", "TF-GO-PATH-TRAVERSAL", "TF-GO-SSRF", "TF-GO-TLS-OFF", "TF-GO-DB-NO-TLS", "TF-GO-WEAK-PASSWORD-HASH", "TF-GO-INSECURE-RANDOM", "TF-GO-COOKIE-NO-FLAGS", "TF-GO-JWT-NO-EXPIRY", "TF-GO-JWT-NO-ALG-CHECK", "TF-GO-JWT-HARDCODED-SECRET", "TF-GO-PII-IN-LOGS", "TF-GO-ERROR-TO-CLIENT", "TF-GO-AUTH-ERROR-IGNORED", "TF-GO-MASS-ASSIGNMENT", "TF-GO-TEMPLATE-HTML", "TF-GO-OPEN-REDIRECT", "TF-GO-PPROF-EXPOSED", "TF-GO-CORS-ANY-ORIGIN", "TF-GO-SERVER-NO-TIMEOUTS", "TF-GO-UPLOAD-NO-LIMIT", "TF-GO-UPLOAD-WORLD-READABLE", "TF-GO-UPLOAD-PUBLIC-DIR",
 }
 
 
@@ -518,13 +519,13 @@ def test_analysis_limits_are_coverage_notes_not_issues(tmp_path):
 
 
 def test_languages_without_rules_are_named_as_gaps(tmp_path):
-    (tmp_path / "main.go").write_text("package main\nfunc main() {}\n")
+    (tmp_path / "main.rs").write_text("fn main() {}\n")
     out = tmp_path / "out"
     main([str(tmp_path), "--out", str(out), "--no-ai"])
     cov = json.loads((out / "review.json").read_text())["coverage"]
-    go = next(r for r in cov["languages"] if r["language"] == "Go")
-    assert "no code-pattern rules for Go" in go["gap"]
-    assert "No code-pattern rules exist yet for Go" in (out / "review-summary.md").read_text()
+    rust = next(r for r in cov["languages"] if r["language"] == "Rust")
+    assert "no code-pattern rules for Rust" in rust["gap"]
+    assert "No code-pattern rules exist yet for Rust" in (out / "review-summary.md").read_text()
 
 
 def test_accuracy_benchmark_is_current_and_perfect():
@@ -874,3 +875,30 @@ def test_profile_keeps_staff_only_routes(tmp_path):
     text = profile.render({"name": "x", "staff_routes": "/claims/import, /reports"})
     (tmp_path / ".code-reviewer.yml").write_text(text)
     assert profile.load(tmp_path).staff_only_routes == ["/claims/import", "/reports"]
+
+
+def test_false_alarms_can_cover_blockers_but_known_issues_cannot():
+    from code_reviewer import baseline
+    from code_reviewer.models import Finding
+    f = Finding("SECRET-jwt", Severity.BLOCKER, "Committed secret", "tests/x.py", 1, "gitleaks", evidence="e")
+    known = {f.fingerprint: {"rule_id": "SECRET-jwt", "reason": "later", "owner": "o", "expires": "2099-01-01"}}
+    assert baseline.split([f], known)[0] == [f]                       # still open
+    alarm = {f.fingerprint: {**known[f.fingerprint], "kind": "false-alarm", "reason": "jwt.io example token"}}
+    open_, ok = baseline.split([f], alarm)
+    assert open_ == [] and ok[0][1]["kind"] == "false-alarm"
+
+
+LOANDESK = Path(__file__).parent / "fixtures" / "loandesk"
+
+
+def test_go_routes_are_linked_to_their_middleware_and_login_checks():
+    """Test pair 5 (LoanDesk, Go) #15, #17, #21, #31, #32."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    bad = RoutesScanner(["/admin", "/reports/export"]).scan((LOANDESK / "bad").resolve())
+    got = {(f.rule_id, f.severity.name, f.title.split(": ")[-1]) for f in bad.findings}
+    assert {("ROUTE-NO-LOGIN", "HIGH", "ANY /loans"), ("ROUTE-NO-LOGIN", "HIGH", "ANY /loans/get"),
+            ("ROUTE-NO-LOGIN", "HIGH", "ANY /profile"),
+            ("ROUTE-NO-ROLE-CHECK", "BLOCKER", "ANY /reports/export"),
+            ("ROUTE-NO-ROLE-CHECK", "BLOCKER", "ANY /admin/loans/approve")} <= got
+    good = RoutesScanner(["/admin", "/reports/export"]).scan((LOANDESK / "good").resolve())
+    assert good.findings == [] and {x["login"] for x in good.routes} == {"middleware", "public by name"}

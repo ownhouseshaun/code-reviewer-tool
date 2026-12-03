@@ -255,7 +255,9 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     if review.accepted or baseline_notes:
         out += ["", "## 7. Accepted exceptions and exclusions", ""]
         for f, e in review.accepted:
-            out.append(f"- [{f.severity.name}] {f.title} (`{_where(f)}`): {e['reason']} Owner: {e['owner']}, expires {e['expires']}.")
+            kind = "Accepted as a false alarm" if e.get("kind") == "false-alarm" else "Known issue"
+            out.append(f"- **{kind}:** [{f.severity.name}] {f.title} (`{_where(f)}`): {e['reason']} "
+                       f"Owner: {e['owner']}, expires {e['expires']}.")
         out += [f"- {p}" for p in baseline_notes]
 
     out += [

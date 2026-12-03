@@ -45,7 +45,8 @@ PRACTICES = [
              r"(os\.environ|os\.getenv|process\.env\.|import\.meta\.env\.|SecretManager|get_secret)", "always"),
     Practice("Rate limiting", "Requests are rate-limited, which slows down password guessing and abuse.",
              "Add rate limiting, at least on login, password reset and AI endpoints.",
-             r"(express-rate-limit|rateLimit\(|slowapi|flask[_-]limiter|django-ratelimit|RateLimiter|throttle)", "web"),
+             r"(express-rate-limit|rateLimit\(|slowapi|flask[_-]limiter|django-ratelimit|RateLimiter|throttle|"
+             r"rate\.NewLimiter|golang\.org/x/time/rate|tollbooth|httprate)", "web"),
     Practice("Security headers", "Security headers are set (e.g. helmet, Talisman, CSP).",
              "Set security headers (helmet for Express, Talisman for Flask): CSP, HSTS, X-Frame-Options.",
              r"(helmet\(|flask[_-]talisman|Content-Security-Policy|SECURE_HSTS_SECONDS|secure-headers)", "web"),
@@ -96,7 +97,7 @@ PRACTICES = [
 RELEVANCE = {
     "web": r"(app\.(get|post|put|delete|use)\(|@app\.(route|get|post)|express\(\)|FastAPI\(|Flask\(|router\.|st\.set_page_config|streamlit|"
            r"from ['\"]next/server['\"]|export (async )?function (GET|POST|PUT|PATCH|DELETE)\b|new Hono\(|fastify\(|Fastify\(|"
-           r"django\.urls|urlpatterns)",
+           r"django\.urls|urlpatterns|\.HandleFunc\(|http\.ListenAndServe|gin\.Default\(|echo\.New\(|chi\.NewRouter\()",
     "login": r"(?i)(password|login|sign[_-]?in|authenticate)",
     "ai": r"(anthropic|openai|openrouter|messages\.create|chat\.completions|generativeai|groq)",
     "db": r"(?i)(\.execute\(|\.query\(|cursor\(|SELECT\s|INSERT\s+INTO|psycopg|sqlite3|pg\.Pool|new Pool\(|mysql)",

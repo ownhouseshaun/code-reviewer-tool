@@ -125,6 +125,11 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     if passed:
         out += ["", f"{_count(len(should), 'issue')} should still be fixed soon and "
                     f"{_count(len(minor), 'smaller issue')} are worth fixing."]
+    false_alarms = [(f, e) for f, e in review.accepted if e.get("kind") == "false-alarm"]
+    if false_alarms:
+        out += ["", f"{_count(len(false_alarms), 'finding')} accepted as false alarms by "
+                    f"{', '.join(sorted({e['owner'] for _, e in false_alarms}))} and left out of the result:"]
+        out += [f"- {f.title} ({f.file}): {e['reason']}" for f, e in false_alarms]
     out.append("")
     if ai_only:
         out += [f"The AI review also raised {_count(len(ai_only), 'possible issue')} for a person to confirm. "

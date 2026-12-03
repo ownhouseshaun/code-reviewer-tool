@@ -26,7 +26,7 @@ rules:
         read-only in serializers.
 
   - id: TF-LOGIN-ENUMERATION-MESSAGE
-    languages: [python]
+    languages: [python, go]
     severity: WARNING
     message: Login says whether an account exists
     pattern-regex: (?i)["'](no such (user|account)|user not found|unknown (user|email|account)|no account (with|for|found)[^"']*|user does not exist|email (address )?not (found|registered)|account (does not|doesn't) exist)["']
