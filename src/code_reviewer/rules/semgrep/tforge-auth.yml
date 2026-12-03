@@ -207,7 +207,7 @@ rules:
 
   # ---------------------------------------------------------------- Both
   - id: TF-DB-URL-WITH-PASSWORD
-    languages: [python, javascript, typescript]
+    languages: [python, javascript, typescript, go]
     severity: ERROR
     message: Database password written in a connection address in the code
     patterns:

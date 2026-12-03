@@ -29,7 +29,7 @@ PUBLIC_NAME = re.compile(
 SENSITIVE_NAME = re.compile(r"(?i)(^|/)(admin|export|internal|debug|backup|secrets?|keys?|approve|approval|grant)(/|$)")
 # A helper is a role check only if its own body compares a role (calling another helper is not enough).
 ROLE_COMPARE = re.compile(r"(\.role\s*(===|!==|==|!=)|\[['\"]role['\"]\]\s*(==|!=|\bin\b)|\brole\s+(not\s+)?in\b|"
-                          r"\.get\(\s*['\"]role['\"]\s*\)\s*(==|!=|not\s+in\b|in\b)|"
+                          r"\.get\(\s*['\"]role['\"]\s*\)\s*(==|!=|not\s+in\b|in\b)|\.Role\s*(==|!=)|"
                           r"roles?\.includes\(|\.includes\([\w.]*\.role\b)")
 HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 NEXT_METHOD = re.compile(r"export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|"
@@ -38,6 +38,8 @@ PY_ROUTE = re.compile(r"^[ \t]*@(\w+)\.(get|post|put|patch|delete|route|api_rout
 EXPRESS_ROUTE = re.compile(r"\b(app|router|api|admin)\.(get|post|put|patch|delete|all)\(\s*['\"`]([^'\"`]+)['\"`]"
                            r"\s*,([^\n]*)")
 JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+GO_ROUTE = re.compile(r"\b(\w+)\.HandleFunc\(\s*\"([^\"]+)\"\s*,\s*([^\n]+?)\)\s*$", re.M)
+GO_LOGIN_WRAPPER = re.compile(r"(?i)(require_?(login|auth|user|session|staff|admin|role)|auth|login|session|jwt|protect)")
 WEBHOOK = re.compile(r"(?i)(^|/)webhooks?(/|$)")
 SIGNATURE_CHECK = re.compile(r"(?i)(hmac|compare_digest|timingSafeEqual|signature|construct_?event|svix|verify_?webhook|"
                              r"x-hub-signature|webhook_?secret)")
@@ -92,14 +94,14 @@ class Middleware:
 class RoutesScanner(Scanner):
     name = "routes"
     covers = ("Every route and whether it requires a login and, for admin routes, a role (Next.js, FastAPI, Flask, "
-              "Express, Django), and Django security settings")
+              "Express, Django, Go net/http), and Django security settings")
 
     def __init__(self, sensitive_routes: list[str] | None = None, staff_only_routes: list[str] | None = None):
         self.sensitive = [s.strip().rstrip("/") for s in (sensitive_routes or []) if s.strip().strip("/")]
         self.staff_only = [s.strip().rstrip("/") for s in (staff_only_routes or []) if s.strip().strip("/")]
 
     def scan(self, root: Path) -> ScannerResult:
-        files = [p for p in iter_files(root, (*JS_SUFFIXES, ".py"))]
+        files = [p for p in iter_files(root, (*JS_SUFFIXES, ".py", ".go"))]
         texts = {}
         for p in files:
             try:
@@ -110,9 +112,10 @@ class RoutesScanner(Scanner):
         # compares a role counts as a role check wherever it is called.
         helpers = set()
         for t in texts.values():
-            for m in re.finditer(r"(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*(?:async\s*)?\(|def\s+(\w+)\s*\()", t):
-                name = m.group(1) or m.group(2) or m.group(3)
-                body = re.split(r"\n(?:export\s+)?(?:async\s+)?(?:function|def|const)\s", t[m.end(): m.end() + 600])[0]
+            for m in re.finditer(r"(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*(?:async\s*)?\(|def\s+(\w+)\s*\(|"
+                                 r"func\s+(?:\([^)]*\)\s*)?(\w+)\s*\()", t):
+                name = m.group(1) or m.group(2) or m.group(3) or m.group(4)
+                body = re.split(r"\n(?:export\s+)?(?:async\s+)?(?:function|def|const|func)\s", t[m.end(): m.end() + 600])[0]
                 if name not in HTTP_METHODS and ROLE_COMPARE.search(body):
                     helpers.add(name)
         self.role_re = re.compile(ROLE_CHECK.pattern + (r"|\b(" + "|".join(map(re.escape, sorted(helpers))) + r")\b"
@@ -133,6 +136,8 @@ class RoutesScanner(Scanner):
             routes += self._next_routes(r, t, middleware)
             if p.suffix == ".py":
                 routes += self._python_routes(r, t)
+            elif p.suffix == ".go":
+                routes += self._go_routes(r, t, texts)
             elif p.suffix in JS_SUFFIXES:
                 routes += self._express_routes(r, t)
         findings = self._findings(routes, middleware) + django_findings
@@ -196,6 +201,36 @@ class RoutesScanner(Scanner):
                 login = "none found"
             out.append({"framework": "FastAPI/Flask", "method": method, "path": m.group(3), "file": r,
                         "line": text[:m.start()].count("\n") + 1, "login": login, "role": bool(self.role_re.search(body)),
+                        "signed": bool(SIGNATURE_CHECK.search(body))})
+        return out
+
+    def _go_routes(self, r: str, text: str, texts: dict) -> list[dict]:
+        """net/http: mux.HandleFunc("GET /path", a.requireLogin(a.handler)). Login and role come from the wrapping
+        middleware's name, or from a login check in the handler whose error is acted on (user, _ := ... is not)."""
+        out = []
+        go_src = "\n".join(t for p, t in texts.items() if p.suffix == ".go")
+        for m in GO_ROUTE.finditer(text):
+            pattern, expr = m.group(2), m.group(3)
+            parts = pattern.split()
+            method, url = (parts[0], parts[1]) if len(parts) == 2 else ("ANY", parts[0])
+            wrappers = re.findall(r"(\w+)\s*\(", expr)
+            handler = (re.findall(r"(\w+)\s*\)*\s*$", expr) or [""])[0]
+            body = ""
+            hm = re.search(rf"func\s+(?:\([^)]*\)\s*)?{re.escape(handler)}\s*\([^)]*\)\s*\{{", go_src) if handler else None
+            if hm:
+                body = re.split(r"\n}\n", go_src[hm.end():], maxsplit=1)[0]
+            if any(GO_LOGIN_WRAPPER.search(w) for w in wrappers):
+                login = "middleware"
+            elif re.search(r"\berr\s*:?=\s*[\w.]*(current_?user|auth|session|verify|parse_?token)\w*\(", body, re.I) \
+                    and re.search(r"if\s+[^{]*err\s*!=\s*nil", body):
+                login = "in handler"
+            elif PUBLIC_NAME.search(url):
+                login = "public by name"
+            else:
+                login = "none found"
+            role = any(self.role_re.search(w + "(") for w in wrappers) or bool(self.role_re.search(body))
+            out.append({"framework": "Go net/http", "method": method, "path": url, "file": r,
+                        "line": text[:m.start()].count("\n") + 1, "login": login, "role": role,
                         "signed": bool(SIGNATURE_CHECK.search(body))})
         return out
 

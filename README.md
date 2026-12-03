@@ -125,7 +125,10 @@ python scripts/eval_ai.py
 
 - `.code-reviewer-baseline.json` in the project accepts a specific finding. Every entry needs
   `fingerprint` (from `report.json`), `rule_id`, `reason`, `owner` and `expires`. Expired or incomplete
-  entries are ignored and reported.
+  entries are ignored and reported. A known issue (the default) cannot cover a BLOCKER. An entry with
+  `"kind": "false-alarm"` records a finding a person checked and found is not real (for example a made-up key in
+  an old test file in git history); it can cover any severity, its reason is required, and every accepted false
+  alarm is listed in both the summary and the technical report.
 - `.code-reviewer-exclude` lists paths whose findings are dropped (for example deliberately insecure test
   fixtures). Exclusions are always printed in the report.
 

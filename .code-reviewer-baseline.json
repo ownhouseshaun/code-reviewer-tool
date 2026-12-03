@@ -1,5 +1,5 @@
 {
-  "_instructions": "Known problems in an existing project. For each one you will fix later, fill in owner, reason (the plan) and expires (the due date, YYYY-MM-DD), then save this file as .code-reviewer-baseline.json in the project. Entries left blank are ignored. BLOCKERs are not listed: they must be fixed.",
+  "_instructions": "Accepted findings. A known issue (the default) is a real problem to fix by 'expires'; BLOCKERs cannot be parked this way. 'kind': 'false-alarm' records a finding a person checked and found is not real; it can cover any severity and is listed in both reports. Every entry needs fingerprint, rule_id, reason, owner and expires.",
   "accepted": [
     {
       "fingerprint": "41600b4c7e0aaaa7",
@@ -10,6 +10,46 @@
       "reason": "The tool intentionally supports both Anthropic and OpenAI as reviewer backends. This will be revisited in Stage 2 when the AI review feature is enabled.",
       "owner": "shaun@tforge.co.za",
       "expires": "2027-06-01"
+    },
+    {
+      "fingerprint": "4de3175412e86b1a",
+      "kind": "false-alarm",
+      "rule_id": "SECRET-generic-api-key",
+      "file": "tests/test_review.py",
+      "severity": "BLOCKER",
+      "reason": "Made-up token in an old version of the redaction test (git history, commit e687961d); checked: not a real credential.",
+      "owner": "Shaun",
+      "expires": "2027-12-03"
+    },
+    {
+      "fingerprint": "54c72772d96f6614",
+      "kind": "false-alarm",
+      "rule_id": "SECRET-generic-api-key",
+      "file": "tests/test_review.py",
+      "severity": "BLOCKER",
+      "reason": "Made-up placeholder key (contains a1b2c3) in an old version of the placeholder test (git history, commit 5f8af631); checked: not a real credential.",
+      "owner": "Shaun",
+      "expires": "2027-12-03"
+    },
+    {
+      "fingerprint": "90bfdbc83fd1a3d4",
+      "kind": "false-alarm",
+      "rule_id": "SECRET-jwt",
+      "file": "tests/test_ai.py",
+      "severity": "BLOCKER",
+      "reason": "The public example token from jwt.io, used in an old version of the redaction test (git history, commit 07592993); checked: not a real credential.",
+      "owner": "Shaun",
+      "expires": "2027-12-03"
+    },
+    {
+      "fingerprint": "405e91958515f590",
+      "kind": "false-alarm",
+      "rule_id": "SECRET-generic-api-key",
+      "file": "tests/test_ai.py",
+      "severity": "BLOCKER",
+      "reason": "Made-up value abcdefgh12345678 in an old version of the redaction test (git history, commit 07592993); checked: not a real credential.",
+      "owner": "Shaun",
+      "expires": "2027-12-03"
     }
   ]
 }

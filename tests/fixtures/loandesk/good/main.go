@@ -57,7 +57,7 @@ func main() {
 	mux.HandleFunc("GET /reports/export", a.requireStaff(a.export))
 	mux.HandleFunc("POST /admin/loans/approve", a.requireStaff(a.approveLoan))
 	mux.HandleFunc("POST /notes/preview", a.requireLogin(a.previewNote))
-	mux.HandleFunc("GET /continue", a.continueTo)
+	mux.HandleFunc("GET /continue", a.requireLogin(a.continueTo))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	srv := &http.Server{Addr: ":8080", Handler: securityHeaders(mux), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.16 (2026-12-03)
+- **Go support.** 25 Go rules (net/http, database/sql, golang-jwt), each with a planted flaw and a safe look-alike:
+  SQL built from request data or `fmt.Sprintf`, `sh -c` commands, path traversal (including upload file names),
+  SSRF, `InsecureSkipVerify`, `sslmode=disable`, MD5/SHA passwords, `math/rand` tokens, cookies without HttpOnly or
+  Secure, JWTs without expiry or a fixed signing method, signing secrets in code, personal information in logs,
+  error text returned to callers, a login check whose error is ignored (`user, _ := currentUser(r)`), privileged
+  fields decoded from the request body, `template.HTML`, open redirects, `net/http/pprof` on the public server, CORS
+  for every origin, servers without timeouts, uploads with no size limit, world-readable or in a public folder.
+  Account-enumeration messages and database passwords in connection addresses now cover Go too.
+- **Go routes:** `mux.HandleFunc("GET /path", a.requireLogin(a.handler))` is linked to its login and role
+  middleware, or to a login check in the handler whose error is acted on. Go web apps now get the internet-facing
+  requirements (rate limiting with `x/time/rate`, security headers).
+- A container whose running image is a full build image (golang, rust, maven, gradle, a JDK or .NET SDK) is reported.
+- **Accepted false alarms:** an entry in `.code-reviewer-baseline.json` with `"kind": "false-alarm"` records a finding
+  a person checked and found is not real. Unlike a known issue it can cover a BLOCKER, it must give the reason, and
+  every one is listed in both the summary and the technical report. This tool's own review uses it for four made-up
+  keys in old versions of its tests (git history); its review now has nothing at medium or above.
+- Test pair 5 (LoanDesk, Go): bad **2 of 40 -> 37 of 40** on the command line (the web app adds the vulnerable Go
+  modules through Trivy); good 0 findings, no longer Incomplete. Benchmark **101 of 101**, 0 false alarms.
+
 ## 0.9.15 (2026-12-02)
 - **Staff-only routes in the profile** (`staff_only_routes`, also on the web app's project page): routes only staff
   or admins may use. Each must check the role, or it is critical. Route names alone cannot show this (an "import"

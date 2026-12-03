@@ -75,6 +75,10 @@ cannot show that a route is staff-only, so the owner has to say so; the profile 
 which is why #25 was missed before. Expected in the web app: **37 of 40 caught fully.** Still missed: #17, #18, #29
 (business logic). Good version: 0 findings. **For the web app, add the staff-only routes on the project page.**
 
+**Web app in Docker, code-reviewer 0.9.15, 2026-12-03 (current baseline), staff-only routes set on the project
+page:** bad Blocked: 19 critical, 33 high, 2 medium, 10 low; both imports reported as "Route for staff or admins
+checks the login but not the role" (critical). **37 of 40 caught fully**; missed #17, #18, #29 (business logic).
+
 ## Planted flaws in `bad/`
 
 | # | Where | Flaw | Should be | Tool today |
