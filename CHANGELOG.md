@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.17 (2026-12-03)
+- **Fix:** Trivy rates some advisories (common for Go modules) with severity "UNKNOWN". The tool did not recognise
+  it, so the whole dependency and container check failed and every Go review was Incomplete. An unrated
+  vulnerability cannot be shown to be minor, so it now counts as HIGH. Found by the LoanDesk web-app run.
+
 ## 0.9.16 (2026-12-03)
 - **Go support.** 25 Go rules (net/http, database/sql, golang-jwt), each with a planted flaw and a safe look-alike:
   SQL built from request data or `fmt.Sprintf`, `sh -c` commands, path traversal (including upload file names),
