@@ -102,3 +102,14 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
   `requireLogin`, because a route with no login check whose name does not say it is public is reported).
 - Fixed: LD-D1 (25 Go rules), LD-D2 (Go routes and middleware), LD-D3 (Go database password and JWT secret).
   LD-D4 (data sent inside an outside call) remains part of 1.E.2.
+
+**Web app in Docker, code-reviewer 0.9.16 / 0.9.17, 2026-12-03:**
+- 0.9.16: both versions Incomplete. **LD-F1, tool defect:** Trivy rates some Go advisories "UNKNOWN", which the tool
+  did not accept, so the whole dependency and container check failed. Fixed in 0.9.17 (an unrated vulnerability
+  counts as HIGH).
+- 0.9.17 (current baseline), profile set on the project page: bad **Blocked: 21 critical, 42 high, 1 medium, 1 low.
+  Caught 38 of 40 fully** (Trivy now reports `dgrijalva/jwt-go`, `x/crypto`, `x/net`, `x/sys`, `x/text`,
+  `yaml.v2`, so #40 is complete); 1 partly (#23, the ID number inside the SMS); 1 missed (#18, business logic).
+- Good: Not ready yet, **1 high, correct:** the `golang.org/x/crypto v0.45.0` pinned in the test app has 17 published
+  vulnerabilities. The test app was wrong, not the tool; it now uses current modules (x/crypto 0.59.0, x/time
+  0.16.0, golang-jwt 5.4.0, lib/pq 1.12.3, Go 1.26) and still builds and passes its tests.
