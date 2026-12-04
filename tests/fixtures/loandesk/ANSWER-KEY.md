@@ -115,3 +115,5 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
   0.16.0, golang-jwt 5.4.0, lib/pq 1.12.3, Go 1.26) and still builds and passes its tests.
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any loan by number) and #23 (the SA ID number placed in the SMS) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
+
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: Blocked, 21 critical, 48 high, 1 medium, 1 low: **40 of 40**, including #18 and #23. Trivy has no published advisory for `lib/pq` 1.2.0, so that part of #40 is not expected; the other modules in #40 are reported. Good version: 1 high (`golang.org/x/crypto v0.45.0`): the uploaded copy was the older good version, the current one pins 0.59.0 and has no finding on the command line (0.9.19). Report defects fixed in 0.9.19: Go module versions shown as `[REDACTED:CARD]`; `dgrijalva/jwt-go` advice said "a fixed version" when none exists; a Go development snapshot named as the fix with no explanation.

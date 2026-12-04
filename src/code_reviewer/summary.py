@@ -48,6 +48,7 @@ CHECK_NAMES = {
     "data-flows": "Where data goes: every outside service the code talks to",
     "strengths": "Good practices already in place",
     "routes": "Login and role checks on every route",
+    "agent-tools": "What each tool an AI agent can call lets the model do",
     "ai-review": "AI review of each finding and of the riskiest files",
     "project-profile": "Project profile: owner and settings are in place",
     "consistency-check": "Consistency: the whole review ran twice and the two results were compared",
@@ -216,8 +217,13 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     out += ["## What is working well", ""]
     good = [s for s in strengths if not (CONTRADICTED_BY.get(s["area"], set()) & found_cats)]
     partly = [s for s in strengths if CONTRADICTED_BY.get(s["area"], set()) & found_cats]
-    clean_checks = [CHECK_NAMES.get(r.name, r.name) for r in review.results
-                    if r.status == Status.RAN and not r.findings and r.name not in ("strengths", "data-flows")]
+    # Same counting as "What was checked": a finding merged into another tool's report still counts for every tool
+    # that found it, so pip-audit is never called clean when its findings are listed under Trivy's. The consistency
+    # check is not a search for issues, and is reported in the table above.
+    clean_checks = [CHECK_NAMES.get(r.name, r.covers) for r in review.results
+                    if r.status == Status.RAN and not r.findings
+                    and not any(r.name in f.tool.split("+")[1:] for f in every)
+                    and r.name not in ("strengths", "data-flows", "consistency-check")]
     for s in good:
         out.append(f"- {s['detail']}")
     for s in partly:

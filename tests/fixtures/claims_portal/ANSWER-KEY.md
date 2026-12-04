@@ -143,3 +143,5 @@ checks the login but not the role" (critical). **37 of 40 caught fully**; missed
   review until Stage 2.
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #17 (search returns everyone's claims), #18 (any claim by number), #29 (any claim into the AI) now caught by the ownership check: **40 of 40** on the command line. Good version: nothing at medium or above.
+
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40** caught at the right severity or higher. Report defects found and fixed in 0.9.19: "Nothing found for: known security holes in Python libraries" although pip-audit found 5 (listed under Trivy's report), and "agent-tools" / the consistency check listed as clean checks.

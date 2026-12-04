@@ -675,6 +675,20 @@ def test_summary_counts_merged_findings_for_every_tool_that_found_them():
     text = summary.write(Review("x", "y", "z", [pip, trivy]), False, [], None, Severity.MED)
     row = next(line for line in text.splitlines() if line.startswith("| Known security holes in Python libraries"))
     assert "Passed: nothing found" not in row and "1 issue found" in row
+    # The "working well" list uses the same count: pip-audit found an issue, so it is never "nothing found".
+    assert "Nothing found for: known security holes in python libraries" not in text
+
+
+def test_working_well_never_lists_the_consistency_check_or_a_raw_scanner_name():
+    """0.9.18 web run: 'Nothing found for: consistency ...' and 'Nothing found for: agent-tools' in the summary."""
+    from code_reviewer import summary
+    from code_reviewer.models import Review
+    results = [ScannerResult("agent-tools", "What each tool an AI agent can call lets the model do", Status.RAN, ""),
+               ScannerResult("consistency-check", "", Status.RAN, "both runs identical")]
+    text = summary.write(Review("x", "y", "z", results), True, [], None, Severity.MED)
+    assert "Nothing found for: agent-tools" not in text
+    assert "Nothing found for: consistency" not in text
+    assert "Nothing found for: what each tool an ai agent can call lets the model do." in text
 
 
 def test_placeholder_password_in_a_connection_address_is_set_aside(tmp_path):
@@ -961,3 +975,40 @@ def test_one_shared_conversation_memory_is_reported_but_per_user_memory_is_not(t
                                           '    HISTORY.setdefault(u, []).append({"role": "user", "content": m})\n')
     texts = {p: p.read_text() for p in tmp_path.iterdir()}
     assert [f.file for f in _shared_memory(tmp_path, texts)] == ["shared.py"]
+
+
+def test_upgrade_advice_never_names_a_version_that_does_not_exist():
+    """0.9.18 web run: node-serialize has no fixed version; the report said 'Upgrade node-serialize to <0.0.0'."""
+    from code_reviewer.scanners.deps import _fix_advice
+    text = _fix_advice("node-serialize", "0.0.4", ["<0.0.0", ""])
+    assert "<0.0.0" not in text and "No fixed version of node-serialize" in text
+    # Some fixed, some not: never "clears all"
+    mixed = _fix_advice("lib", "1.0.0", ["1.2.0", ""])
+    assert "1.2.0" in mixed and "clears all" not in mixed and "1 of the 2" in mixed
+    assert "clears all" in _fix_advice("lib", "1.0.0", [">= 1.2.0", "1.1.0"])
+
+
+def test_npm_audit_advice_uses_npms_own_fix_information():
+    from code_reviewer.scanners.deps import _npm_fix
+    assert _npm_fix("tinypool", {"name": "vitest", "version": "4.0.5", "isSemVerMajor": True}) == (
+        "Upgrade vitest to 4.0.5 (it brings in a fixed tinypool); this is a major version, so check its release notes "
+        "for breaking changes.")
+    assert "npm audit fix" in _npm_fix("x", True)
+    assert "No fixed version of x" in _npm_fix("x", False)
+
+
+def test_redaction_keeps_go_module_versions_and_only_hides_real_card_numbers():
+    from code_reviewer.ai.redact import redact
+    text, counts = redact("golang.org/x/crypto v0.0.0-20200622213623-75b288015ac9: 26 known vulnerabilities")
+    assert "v0.0.0-20200622213623-75b288015ac9" in text and not counts
+    text, counts = redact("card 4111 1111 1111 1111 and 4242-4242-4242-4242. order 1234567890123")
+    assert text == "card [REDACTED:CARD] and [REDACTED:CARD]. order 1234567890123" and counts == {"CARD": 2}
+
+
+def test_upgrade_advice_explains_a_go_development_snapshot_and_a_module_with_no_fix():
+    from code_reviewer.scanners.deps import _fix_advice
+    assert _fix_advice("github.com/dgrijalva/jwt-go", "v3.2.0+incompatible", [""]).startswith(
+        "No fixed version of github.com/dgrijalva/jwt-go exists")
+    advice = _fix_advice("golang.org/x/crypto", "v0.45.0", ["0.58.1-0.20261009181718-2f1f834330b2", "0.50.0"])
+    assert "development snapshot" in advice and "tagged release" in advice
+    assert "snapshot" not in _fix_advice("jinja2", "2.11.2", ["3.1.6"])

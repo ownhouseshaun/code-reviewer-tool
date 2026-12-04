@@ -132,3 +132,5 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   **38 of 40 caught fully.** Still missed: #18, #28 (business logic). Good version: 0 findings.
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any employee record by ID) and #28 (`employeeId` from the request into the AI, also reported as identity taken from the request) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
+
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40**. Good version (run in the PayDesk project, with its profile): nothing at medium or above. Report defects fixed in 0.9.19: node-serialize advice read "Upgrade to <0.0.0 or later" (no fix exists); the npm-only findings (vitest, vite, esbuild, tinypool, vite-node) had generic advice instead of npm's own ("Upgrade vitest to 1.6.1").
