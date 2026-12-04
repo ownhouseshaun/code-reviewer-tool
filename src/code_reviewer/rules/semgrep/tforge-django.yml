@@ -198,3 +198,29 @@ rules:
       why: The whole upload is read into memory, however large, and nothing checks its type, so one request can fill
         the server's memory or disk.
       fix: Read at most a limit (await file.read(MAX_BYTES + 1)) and reject larger files; check the type.
+
+  - id: TF-DJANGO-VIEWSET-ALL-RECORDS
+    languages: [python]
+    severity: WARNING
+    message: API view returns every user's records (queryset = Model.objects.all())
+    patterns:
+      - pattern-inside: |
+          class $C(..., $BASE, ...):
+            ...
+      - metavariable-regex:
+          metavariable: $BASE
+          regex: .*(ModelViewSet|ReadOnlyModelViewSet|GenericViewSet|ListAPIView|RetrieveAPIView|ListCreateAPIView|RetrieveUpdateAPIView|RetrieveUpdateDestroyAPIView|RetrieveDestroyAPIView|UpdateAPIView|DestroyAPIView)$
+      - pattern-not-inside: |
+          class $C(...):
+            ...
+            def get_queryset(self):
+              ...
+            ...
+      - pattern: queryset = $M.objects.all()
+    metadata:
+      tforge-severity: HIGH
+      category: authorization
+      regulations: [POPIA-19, ISO27001-A.8.3]
+      why: Every logged-in user can list, read, change or delete every record through the API, not only their own.
+      fix: Define get_queryset and filter by the logged-in user (Model.objects.filter(owner=self.request.user)); staff
+        views need a role permission instead.

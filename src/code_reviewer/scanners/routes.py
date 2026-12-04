@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
 from .base import Scanner, iter_files, rel
+from .ownership import ownership_findings
 
 AUTH_CALL = re.compile(
     r"\b(requireSession|requireRole|requireAuth|requireUser|requireAdmin|requireLogin|getServerSession|"
@@ -116,7 +117,11 @@ class RoutesScanner(Scanner):
                                  r"func\s+(?:\([^)]*\)\s*)?(\w+)\s*\()", t):
                 name = m.group(1) or m.group(2) or m.group(3) or m.group(4)
                 body = re.split(r"\n(?:export\s+)?(?:async\s+)?(?:function|def|const|func)\s", t[m.end(): m.end() + 600])[0]
-                if name not in HTTP_METHODS and ROLE_COMPARE.search(body):
+                # A helper whose name says it checks rights and which refuses with 403 is a role check too
+                # (need_delete_rights: if not user.get("a"): raise HTTPException(403, ...)).
+                refuses = re.search(r"(403|Forbidden|PermissionDenied|StatusForbidden|forbidden)", body) and \
+                    re.search(r"(?i)(admin|role|rights?|permission|staff|privilege|superuser)", name)
+                if name not in HTTP_METHODS and (ROLE_COMPARE.search(body) or refuses):
                     helpers.add(name)
         self.role_re = re.compile(ROLE_CHECK.pattern + (r"|\b(" + "|".join(map(re.escape, sorted(helpers))) + r")\b"
                                                         if helpers else ""))
@@ -140,7 +145,9 @@ class RoutesScanner(Scanner):
                 routes += self._go_routes(r, t, texts)
             elif p.suffix in JS_SUFFIXES:
                 routes += self._express_routes(r, t)
-        findings = self._findings(routes, middleware) + django_findings
+        findings = self._findings(routes, middleware) + django_findings + ownership_findings(routes)
+        for x in routes:
+            x.pop("_body", None)   # used for the checks only; not part of the route table
         result = ScannerResult(self.name, self.covers, Status.RAN, summarise(routes), findings)
         result.routes = sorted(routes, key=lambda x: (x["path"], x["method"]))
         return result
@@ -165,7 +172,7 @@ class RoutesScanner(Scanner):
                 login = "none found"
             role = bool(self.role_re.search(body)) or (login == "middleware" and mw.checks_role)
             out.append({"framework": "Next.js", "method": method, "path": url, "file": r, "line": line,
-                        "login": login, "role": role, "signed": bool(SIGNATURE_CHECK.search(body))})
+                        "login": login, "role": role, "signed": bool(SIGNATURE_CHECK.search(body)), "_body": body})
         return out
 
     def _python_routes(self, r: str, text: str) -> list[dict]:
@@ -201,7 +208,7 @@ class RoutesScanner(Scanner):
                 login = "none found"
             out.append({"framework": "FastAPI/Flask", "method": method, "path": m.group(3), "file": r,
                         "line": text[:m.start()].count("\n") + 1, "login": login, "role": bool(self.role_re.search(body)),
-                        "signed": bool(SIGNATURE_CHECK.search(body))})
+                        "signed": bool(SIGNATURE_CHECK.search(body)), "_body": body})
         return out
 
     def _go_routes(self, r: str, text: str, texts: dict) -> list[dict]:
@@ -231,7 +238,7 @@ class RoutesScanner(Scanner):
             role = any(self.role_re.search(w + "(") for w in wrappers) or bool(self.role_re.search(body))
             out.append({"framework": "Go net/http", "method": method, "path": url, "file": r,
                         "line": text[:m.start()].count("\n") + 1, "login": login, "role": role,
-                        "signed": bool(SIGNATURE_CHECK.search(body))})
+                        "signed": bool(SIGNATURE_CHECK.search(body)), "_body": body})
         return out
 
     def _express_routes(self, r: str, text: str) -> list[dict]:

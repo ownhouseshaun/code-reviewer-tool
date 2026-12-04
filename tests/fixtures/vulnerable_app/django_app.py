@@ -9,7 +9,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.csrf import csrf_exempt
 from fastapi import UploadFile, File
 from lxml import etree
-from rest_framework import serializers
+from rest_framework import serializers, viewsets
 
 INSTALLED_APPS = ["django.contrib.auth", "rest_framework"]
 ALLOWED_HOSTS = ["*"]
@@ -64,3 +64,8 @@ def note(request, claim):
 async def upload(file: UploadFile = File(...)):
     data = await file.read()
     return len(data)
+
+
+class ReceiptViewSet(viewsets.ModelViewSet):
+    queryset = Receipt.objects.all()
+    serializer_class = ReceiptSerializer

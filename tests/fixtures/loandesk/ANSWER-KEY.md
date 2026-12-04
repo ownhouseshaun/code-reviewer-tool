@@ -113,3 +113,5 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
 - Good: Not ready yet, **1 high, correct:** the `golang.org/x/crypto v0.45.0` pinned in the test app has 17 published
   vulnerabilities. The test app was wrong, not the tool; it now uses current modules (x/crypto 0.59.0, x/time
   0.16.0, golang-jwt 5.4.0, lib/pq 1.12.3, Go 1.26) and still builds and passes its tests.
+
+**After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any loan by number) and #23 (the SA ID number placed in the SMS) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.

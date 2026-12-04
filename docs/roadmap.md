@@ -132,7 +132,7 @@ nothing at MEDIUM or above), each with an answer key.
 
 ### 1.E AI applications under review (rules, not AI)
 - [~] 1.E.1 Rules for the OWASP LLM Top 10 (2026) and Agentic Top 10 in reviewed code (system-prompt secrets, tools without allow-list, AI output into SQL/shell/HTML, no limits, keys in browser, unpinned MCP servers, prompts stored with personal data) Started in 0.9.14 (Python): tools that run model input as SQL or code, fetch any URL, open any path, move money or delete without approval, send to any address; tool dispatch by getattr; tool results not marked as data; instructions to follow outside content; system prompt built from arguments; no step limit; refusals not handled
-- [~] 1.E.2 Data-flow tracing of personal data and secrets into prompts, analytics, error trackers, telemetry and outside calls. Started in 0.9.14: whole personal records sent to the AI provider (Python, JS/TS), AI tracing services (LangSmith) inventoried
+- [~] 1.E.2 Data-flow tracing of personal data and secrets into prompts, analytics, error trackers, telemetry and outside calls. Started in 0.9.14: whole personal records sent to the AI provider (Python, JS/TS), AI tracing services (LangSmith) inventoried; 0.9.18: identity and financial details sent in SMS, email, chat and webhook calls (Python, JS/TS, Go)
 - [ ] 1.E.3 Notes for reviewers checked against the settings (contradictions flagged)
 - [ ] 1.E.4 "OpenRouter, Anthropic models only" approval enforced in code
 
