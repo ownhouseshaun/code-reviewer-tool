@@ -118,3 +118,5 @@ for an approval step.
 - Good version: **Ready to release, 0 findings.**
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #13 (`customer_id` from the request body) and #32 (one shared conversation memory) now caught: **40 of 40** on the command line. The good version's refund approval now refuses a staff member's own refund (the tool was right that nothing stopped it). Good version: nothing at medium or above.
+
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: Blocked, 22 critical, 36 high, 4 medium, 4 low: **40 of 40**, including #13 and #32. Good version: 1 high (OWN-SELF-APPROVAL on `/refunds/approve`). The uploaded copy was the older good version without the `customer_id <> %s` guard, so the finding was correct for that copy; the current copy has no finding on the command line (0.9.19).

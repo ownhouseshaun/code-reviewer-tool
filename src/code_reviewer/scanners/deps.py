@@ -128,7 +128,7 @@ class PipAuditScanner(Scanner):
                     continue
                 # The lowest version on the installed line that fixes every advisory (1.30.0, not 2.2.0, for
                 # mcp 1.29.0): a major-version jump can break the project, as it would here.
-                target = _fix_version(dep["version"], [", ".join(v.get("fix_versions", [])) for v in vulns.values()])
+                fixes = [", ".join(v.get("fix_versions", [])) for v in vulns.values()]
                 ids = sorted(vulns)
                 findings.append(Finding(
                     rule_id=f"DEP-VULN-{dep['name']}", severity=Severity.HIGH,
@@ -136,8 +136,7 @@ class PipAuditScanner(Scanner):
                     file=where, line=None, tool="pip-audit",
                     evidence=f"{dep['name']}=={dep['version']}: {', '.join(ids)}",
                     why=(next(iter(vulns.values())).get("description") or "")[:400],
-                    fix=f"Upgrade to {target} or later. {DEP_FIX}" if target != "a fixed version" else
-                        f"No fixed version is published yet. {DEP_FIX}",
+                    fix=_fix_advice(dep['name'], dep['version'], fixes),
                     category="dependencies",
                     references=[f"https://osv.dev/vulnerability/{i}" for i in ids],
                 ))
@@ -168,13 +167,34 @@ class NpmAuditScanner(Scanner):
             proc = run([*tool_cmd("npm"), "audit", "--json", "--package-lock-only"], lock.parent)
             data = json.loads(proc.stdout or "{}")
             for name, v in data.get("vulnerabilities", {}).items():
+                own = [x for x in v.get("via", []) if isinstance(x, dict)]
+                through = sorted({x for x in v.get("via", []) if isinstance(x, str)})
+                evidence = "; ".join(f"{x.get('title', 'advisory')} ({x.get('severity', '?')})" for x in own)[:400]
+                if through:
+                    evidence = (evidence + "; " if evidence else "") + f"vulnerable through {', '.join(through)}"
                 findings.append(Finding(
                     rule_id=f"NPM-{name}", severity=Severity.parse(v.get("severity", "moderate")),
                     title=f"{name} has known vulnerabilities ({v.get('range', '')})",
-                    file=rel(root, lock), line=None, tool="npm-audit", evidence=name,
-                    fix=DEP_FIX, category="dependencies",
+                    file=rel(root, lock), line=None, tool="npm-audit", evidence=evidence or name,
+                    fix=_npm_fix(name, v.get("fixAvailable")), category="dependencies",
                 ))
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
+
+
+def _npm_fix(name: str, fix) -> str:
+    """npm audit's own fix information: the exact upgrade, a plain 'npm audit fix', or that no fix exists."""
+    if isinstance(fix, dict) and fix.get("name"):
+        text = f"Upgrade {fix['name']} to {fix.get('version', 'the latest version')}"
+        if fix["name"] != name:
+            text += f" (it brings in a fixed {name})"
+        if fix.get("isSemVerMajor"):
+            text += "; this is a major version, so check its release notes for breaking changes"
+        return text + "."
+    if fix is True:
+        return f"Run npm audit fix: a fixed version of {name} is available within the allowed version range."
+    if fix is False:
+        return f"No fixed version of {name} exists yet: remove it, replace it, or record why the vulnerable code path is not reachable."
+    return DEP_FIX
 
 
 _STRONG = re.compile(r"(?i)((?<![L])GPL|AGPL|SSPL|EUPL|OSL-|CC-BY-SA|Sleepycat)")
@@ -230,16 +250,44 @@ def _vt(v: str) -> tuple:
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.+-]", v.strip())[:4])
 
 
+def _versions(entry: str) -> list[str]:
+    """The real version numbers in one advisory's fix field. Trivy and OSV write "<0.0.0", "" or "*" when no fix
+    exists; those are not versions and must never be shown as an upgrade target."""
+    out = []
+    for o in entry.split(","):
+        o = re.sub(r"^\s*(>=|=|==|\^|~|v)\s*", "", o.strip())
+        if re.match(r"\d", o):
+            out.append(o)
+    return out
+
+
 def _fix_version(installed: str, fixed: list[str]) -> str:
-    """The lowest version on the installed line that fixes every listed vulnerability."""
+    """The lowest version on the installed line that fixes every listed vulnerability that has a fix."""
     major = installed.split(".")[0]
     need = []
     for f in fixed:
-        opts = [o.strip() for o in f.split(",") if o.strip()]
+        opts = _versions(f)
         same = [o for o in opts if o.split(".")[0] == major]
-        if same or opts:
+        if opts:
             need.append(min(same, key=_vt) if same else min(opts, key=_vt))
     return max(need, key=_vt) if need else "a fixed version"
+
+
+def _fix_advice(pkg: str, installed: str, fixed: list[str]) -> str:
+    """Upgrade advice that never claims more than it can: a vulnerability with no published fix is said so."""
+    unfixed = sum(1 for f in fixed if not _versions(f))
+    if unfixed == len(fixed):
+        return (f"No fixed version of {pkg} exists for {'this vulnerability' if len(fixed) == 1 else 'these vulnerabilities'}: "
+                "remove it or replace it with a maintained alternative.")
+    target = _fix_version(installed, fixed)
+    # Go pseudo-version (0.58.1-0.20261009181718-2f1f834330b2): the fix is in a commit that has no release yet.
+    snapshot = (" That version is a development snapshot (a commit), not a release: use the first tagged release "
+                "after it, normally the latest.") if re.search(r"\d{14}-[0-9a-f]{12}$", target) else ""
+    if unfixed:
+        return (f"Upgrade {pkg} to {target} or later (clears {len(fixed) - unfixed} of the {len(fixed)} listed); "
+                f"the other {unfixed} have no fix yet, so plan to replace {pkg} or record why they cannot be "
+                f"reached.{snapshot}")
+    return f"Upgrade {pkg} to {target} or later (clears all of the vulnerabilities listed).{snapshot}"
 
 
 class TrivyScanner(Scanner):
@@ -269,8 +317,7 @@ class TrivyScanner(Scanner):
                     rule_id=f"DEP-{pkg}@{ver}", severity=worst, title=title, file=target, line=None, tool="trivy",
                     evidence="; ".join(f"{v['VulnerabilityID']} ({v.get('Severity', '?')}): {v.get('Title', '')}"[:160]
                                        for v in items),
-                    fix=f"Upgrade {pkg} to {_fix_version(ver, [v.get('FixedVersion') or '' for v in items])} or later "
-                        "(clears all of the vulnerabilities listed).",
+                    fix=_fix_advice(pkg, ver, [v.get("FixedVersion") or "" for v in items]),
                     category="dependencies", references=[v.get("PrimaryURL", "") for v in items][:5],
                 ))
             for m in res.get("Misconfigurations") or []:

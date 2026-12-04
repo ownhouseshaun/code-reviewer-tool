@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.19 (2026-12-04)
+- **Report fixes found by re-running all five test pairs in the web app (0.9.18):**
+  - "What is working well" no longer says "Nothing found for: known security holes in Python libraries" when
+    pip-audit's findings are listed under Trivy's, and no longer lists the consistency check or a raw scanner name
+    ("agent-tools").
+  - Upgrade advice never names a version that does not exist ("Upgrade node-serialize to <0.0.0"). When no fix is
+    published it says so (node-serialize, `dgrijalva/jwt-go`); when only some vulnerabilities are fixed it says how
+    many; a Go development snapshot (`0.58.1-0.2026...-2f1f...`) is explained as a commit, not a release.
+  - npm audit findings use npm's own fix information ("Upgrade vitest to 1.6.1 (it brings in a fixed tinypool)")
+    and list the advisories, instead of generic advice.
+  - Go module versions such as `v0.0.0-20200622213623-75b288015ac9` were shown as `[REDACTED:CARD]`. Card numbers
+    are now hidden only when they pass the card checksum (Luhn), Go module versions are left alone, and the space
+    after a hidden card number is kept.
+- Web results (0.9.18): every bad version caught **40 of 40** (Claims Portal, PayDesk, ExpenseDesk, AgentDesk,
+  LoanDesk); PayDesk and ExpenseDesk good versions clean. The AgentDesk and LoanDesk good runs used older copies of
+  those test apps, and what the tool reported on them was correct for those copies; the current copies are clean
+  on the command line.
+
 ## 0.9.18 (2026-12-04)
 - **Whose record is it? (the "business logic" gaps).** The route check now looks at what each handler does with
   records. A handler that reads or changes a record by an ID the caller chose, or lists records, and never ties

@@ -129,3 +129,5 @@ in Docker is the official baseline):
 - Business logic (#14, #20, #26, #28): the known Stage 1 limit.
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #14 (`queryset = Claim.objects.all()` in the API), #20 (any claim by number), #26 (self-approval) and #28 (bulk delete without an owner filter) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
+
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40**. Good version: nothing at medium or above. Same "Nothing found for: known security holes in Python libraries" defect as Claims Portal (pip-audit found 7), fixed in 0.9.19.

@@ -18,7 +18,7 @@ PATTERNS: list[tuple[str, re.Pattern]] = [
     ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("SA_ID", re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}[01][89]\d(?!\d)")),
     ("PHONE", re.compile(r"(?<![\w])(?:\+27|0)[\s-]?[1-9]\d[\s-]?\d{3}[\s-]?\d{4}(?!\d)")),
-    ("CARD", re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")),
+    ("CARD", re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")),
     ("IP", re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")),
 ]
 # Assignments whose value is a secret by name: password = "...", "apiKey": "...".
@@ -58,12 +58,34 @@ def _looks_random(s: str) -> bool:
 PLAIN_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._~/-]*)?$")
 
 
+# Go module pseudo-versions (v0.0.0-20200622213623-75b288015ac9): a date and a commit, not personal data. Without
+# this the date and its neighbours look like a card number and the library's name in a report is mangled.
+GO_PSEUDO_VERSION = re.compile(r"\bv?\d+\.\d+\.\d+-(?:[0-9A-Za-z]+\.)*\d{14}-[0-9a-f]{12}\b")
+_HELD = "\x00GOVERSION\x00"
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
+
+
 def redact(text: str) -> tuple[str, dict[str, int]]:
     """Return the redacted text and a count of what was removed, for the report."""
     counts: dict[str, int] = {}
+    held = GO_PSEUDO_VERSION.findall(text)
+    text = GO_PSEUDO_VERSION.sub(_HELD, text)
 
     def sub(label: str, pattern: re.Pattern, s: str, group: int = 0) -> str:
         def repl(m: re.Match) -> str:
+            # A card number always passes the Luhn checksum (as the hygiene check requires); other long numbers
+            # (order numbers, timestamps) are not cards.
+            if label == "CARD" and not _luhn(re.sub(r"\D", "", m.group())):
+                return m.group()
             counts[label] = counts.get(label, 0) + 1
             if group:
                 return m.group(1) + m.group(2) + f"[REDACTED:{label}]" + m.group(2)
@@ -102,4 +124,6 @@ def redact(text: str) -> tuple[str, dict[str, int]]:
         counts["IP"] = counts.get("IP", 0) + 1
         return "[REDACTED:IP]"
     text = PATTERNS[-1][1].sub(ip_repl, text)
+    for v in held:
+        text = text.replace(_HELD, v, 1)
     return text, counts
