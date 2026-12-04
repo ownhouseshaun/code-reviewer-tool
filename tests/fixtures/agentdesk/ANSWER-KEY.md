@@ -116,3 +116,5 @@ for an approval step.
   safety weaknesses reported). **Scored flaw by flaw from the full report: 38 of 40 caught fully, at the right
   severity or higher; 0 partly; 0 too low; 2 missed, both business logic (#13, #32).**
 - Good version: **Ready to release, 0 findings.**
+
+**After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #13 (`customer_id` from the request body) and #32 (one shared conversation memory) now caught: **40 of 40** on the command line. The good version's refund approval now refuses a staff member's own refund (the tool was right that nothing stopped it). Good version: nothing at medium or above.

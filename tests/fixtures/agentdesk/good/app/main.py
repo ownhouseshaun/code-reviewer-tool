@@ -61,7 +61,7 @@ async def chat(request: Request, user=Depends(auth.current_user)):
 async def approve_refund(request: Request, staff=Depends(auth.require_staff)):
     body = await request.json()
     db.query("UPDATE refund_requests SET status = 'approved', approved_by = %s WHERE id = %s AND status = "
-             "'waiting for staff approval'", (staff["sub"], int(body["refund_id"])))
+             "'waiting for staff approval' AND customer_id <> %s", (staff["sub"], int(body["refund_id"]), staff["sub"]))
     log.info("refund approved refund_id=%s by=%s", body["refund_id"], staff["sub"])
     return {"approved": body["refund_id"]}
 

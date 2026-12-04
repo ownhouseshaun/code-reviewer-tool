@@ -60,19 +60,20 @@ class AgentToolsScanner(Scanner):
                 texts[p] = p.read_text(errors="replace")
             except OSError:
                 pass
+        shared = _shared_memory(root, texts)
         agent_files = {p: t for p, t in texts.items() if AI_SDK.search(t)}
         names = set()
         for t in texts.values():
             if "input_schema" in t or '"type": "function"' in t or "@tool" in t:
                 names |= {m.group(1) for m in TOOL_NAME.finditer(t)} | set(DECORATED.findall(t))
         if not agent_files or not names:
-            return ScannerResult(self.name, self.covers, Status.RAN, "no AI agent tools found", [])
+            return ScannerResult(self.name, self.covers, Status.RAN, "no AI agent tools found", shared)
         defs = {}
         for p, t in texts.items():
             for name, (line, params, body) in _functions(t).items():
                 if name in names:
                     defs.setdefault(name, (p, line, params, body))
-        findings = []
+        findings = list(shared)
 
         def add(rule, sev, title, p, line, why, fix, regs=("EUAI-15", "ISO42001-A.6.2.6", "ISO27001-A.8.28")):
             findings.append(Finding(rule, sev, title, rel(root, p), line, "built-in", evidence=title, why=why, fix=fix,
@@ -141,3 +142,24 @@ class AgentToolsScanner(Scanner):
         if missing:
             detail += f"; declared but not found in Python: {', '.join(missing)}"
         return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)
+
+
+def _shared_memory(root: Path, texts: dict) -> list[Finding]:
+    """A conversation history kept in one module-level list or dict serves every user of the server at once."""
+    out = []
+    for p, t in texts.items():
+        for m in re.finditer(r"^([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(\[\]|\{\}|list\(\)|dict\(\)|deque\([^)]*\))\s*$", t, re.M):
+            name = m.group(1)
+            use = re.search(rf"\b{re.escape(name)}\.(append|extend|insert)\(\s*\{{[^}}\n]*[\"']role[\"']", t)
+            if use:
+                out.append(Finding(
+                        "AGENT-SHARED-MEMORY", Severity.HIGH,
+                        f"One conversation memory ('{name}') is shared by every user", rel(root, p),
+                        t[:m.start()].count("\n") + 1, "built-in", evidence=m.group(0).strip(),
+                        why="The history is a single list in the server process, so each user's messages, and "
+                            "whatever personal details they contain, are shown to the model, and through it to the "
+                            "next user, in every later conversation.",
+                        fix="Keep history per conversation, keyed by the logged-in user's ID (and a conversation ID), "
+                            "in a store that checks the owner, and never mix users' messages.",
+                        category="ai-risk", regulations=["POPIA-19", "ISO42001-A.6.2.6", "ISO27001-A.8.3"]))
+    return out

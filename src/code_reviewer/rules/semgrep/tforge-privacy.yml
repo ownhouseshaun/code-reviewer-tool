@@ -97,3 +97,18 @@ rules:
       regulations: [POPIA-20, POPIA-21, POPIA-72]
       why: Telemetry and session-recording tools can capture what users type and see, including personal information, and send it to a third party, often outside South Africa.
       fix: Remove it, self-host it, or record the provider with its contract and transfer basis and turn off input capture.
+
+  - id: TF-PII-TO-OUTSIDE-SERVICE
+    languages: [python, javascript, typescript, go]
+    severity: WARNING
+    message: Identity or financial details sent to an outside service
+    pattern-regex: (?i)\b(send_?(sms|text|email|mail|message|notification|whatsapp|slack|push)\w*|notify\w*|post_?to_?\w+|requests\.(post|put|patch)|httpx\.(post|put|patch)|axios\.(post|put|patch)|fetch)\s*\([^;\n]*\b(id_?number|idnumber|id_no|national_?id|identity_?number|bank_?account|bankaccount|account_?number|passport\w*|salary|tax_?number)\b
+    metadata:
+      tforge-severity: HIGH
+      category: data-egress
+      regulations: [POPIA-10, POPIA-19, POPIA-21, POPIA-72]
+      why: An SMS, email, chat or webhook provider receives and stores the message. ID numbers, bank details and
+        salaries sent there leave the protected database, go to another company (often outside South Africa) and
+        sit in its logs, which POPIA's minimality rule does not allow.
+      fix: Send only what the message needs (a reference number, a first name); never ID numbers, bank details or
+        salaries. Let the user log in to see the details.

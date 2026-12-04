@@ -141,3 +141,5 @@ checks the login but not the role" (critical). **37 of 40 caught fully**; missed
   traversal, SSRF, upload limits (1.D.2); missing role checks (1.D.3). **Business logic** (customers seeing other
   customers' claims, #17, #18, #29) cannot be judged reliably by rules: the known Stage 1 limit, covered by senior
   review until Stage 2.
+
+**After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #17 (search returns everyone's claims), #18 (any claim by number), #29 (any claim into the AI) now caught by the ownership check: **40 of 40** on the command line. Good version: nothing at medium or above.

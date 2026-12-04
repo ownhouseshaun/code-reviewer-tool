@@ -11,7 +11,7 @@ from django.utils.safestring import mark_safe
 from defusedxml import ElementTree
 from fastapi import UploadFile, File
 from lxml import etree
-from rest_framework import serializers
+from rest_framework import serializers, viewsets
 
 MAX_BYTES = 5_000_000
 
@@ -61,3 +61,11 @@ def note(request, claim):
 async def upload(file: UploadFile = File(...)):
     data = await file.read(MAX_BYTES + 1)
     return len(data)
+
+
+class ReceiptViewSet(viewsets.ModelViewSet):
+    queryset = Receipt.objects.all()          # the default only; get_queryset below narrows it to the user
+    serializer_class = ReceiptSerializer
+
+    def get_queryset(self):
+        return Receipt.objects.filter(owner=self.request.user)

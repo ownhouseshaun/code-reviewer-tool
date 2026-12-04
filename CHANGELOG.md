@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.18 (2026-12-04)
+- **Whose record is it? (the "business logic" gaps).** The route check now looks at what each handler does with
+  records. A handler that reads or changes a record by an ID the caller chose, or lists records, and never ties
+  them to the logged-in user (no owner filter in the query, no comparison with the user) is reported (IDOR): the
+  review cannot prove another rule stops it. Routes with a staff or admin role check are exempt. Also reported:
+  approvals that never compare the approver with the record's owner (self-approval); whose data to use taken from
+  the request body (`body["customer_id"]`, `{ employeeId } = await req.json()`) instead of the login; REST framework
+  views with `queryset = Model.objects.all()` and no `get_queryset`; one module-level conversation memory shared by
+  every user of an AI assistant.
+- **Personal data sent to outside services (1.E.2):** ID numbers, bank account numbers, passports and salaries in
+  SMS, email, chat or webhook calls (Python, JavaScript/TypeScript, Go).
+- Role checks are recognised in helpers named for rights (`need_delete_rights`, `requireAdmin`) that refuse with
+  403, which this tool's own web app uses.
+- Every test pair's bad version is now caught **40 of 40** on the command line (Claims Portal, PayDesk, ExpenseDesk,
+  AgentDesk, LoanDesk); every good version still has nothing at medium or above; this tool's own review is clean.
+  One fix to a test app: AgentDesk's good refund approval now refuses a staff member's own refund.
+  Benchmark 103 of 103, 0 false alarms.
+
 ## 0.9.17 (2026-12-03)
 - **Fix:** Trivy rates some advisories (common for Go modules) with severity "UNKNOWN". The tool did not recognise
   it, so the whole dependency and container check failed and every Go review was Incomplete. An unrated

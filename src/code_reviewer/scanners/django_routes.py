@@ -74,7 +74,7 @@ def django_routes(root: Path, texts: dict[Path, str], role_re: re.Pattern) -> tu
                         or re.search(r"\.has_perm\(|\.is_staff\b|\.is_superuser\b", body))
             if d:
                 row.update(file=rel(root, d[0]), line=d[1])
-            routes.append({**row, "login": login, "role": role})
+            routes.append({**row, "login": login, "role": role, "_body": head + "\n" + body})
     return routes, _settings_findings(root, settings, drf_open, bool(drf_default))
 
 

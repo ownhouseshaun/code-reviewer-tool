@@ -45,7 +45,7 @@ PLANTED = {
     "TF-AI-TOOL-DISPATCH-GETATTR", "TF-AI-FOLLOW-UNTRUSTED-INSTRUCTIONS", "TF-CORS-ANY-ORIGIN",
     "TF-PLAINTEXT-PASSWORD-COMPARE", "AGENT-TOOL-RUNS-MODEL-INPUT", "AGENT-TOOL-FETCHES-ANY-URL",
     "AGENT-TOOL-PATH-FROM-MODEL", "AGENT-TOOL-NO-APPROVAL", "AGENT-TOOL-OPEN-RECIPIENT", "AGENT-TOOL-RESULTS-UNTRUSTED",
-    "HYG-DOCKER-BUILD-IMAGE", "TF-GO-SQL-FROM-REQUEST", "TF-GO-SHELL", "TF-GO-PATH-TRAVERSAL", "TF-GO-SSRF", "TF-GO-TLS-OFF", "TF-GO-DB-NO-TLS", "TF-GO-WEAK-PASSWORD-HASH", "TF-GO-INSECURE-RANDOM", "TF-GO-COOKIE-NO-FLAGS", "TF-GO-JWT-NO-EXPIRY", "TF-GO-JWT-NO-ALG-CHECK", "TF-GO-JWT-HARDCODED-SECRET", "TF-GO-PII-IN-LOGS", "TF-GO-ERROR-TO-CLIENT", "TF-GO-AUTH-ERROR-IGNORED", "TF-GO-MASS-ASSIGNMENT", "TF-GO-TEMPLATE-HTML", "TF-GO-OPEN-REDIRECT", "TF-GO-PPROF-EXPOSED", "TF-GO-CORS-ANY-ORIGIN", "TF-GO-SERVER-NO-TIMEOUTS", "TF-GO-UPLOAD-NO-LIMIT", "TF-GO-UPLOAD-WORLD-READABLE", "TF-GO-UPLOAD-PUBLIC-DIR",
+    "HYG-DOCKER-BUILD-IMAGE", "TF-DJANGO-VIEWSET-ALL-RECORDS", "TF-PII-TO-OUTSIDE-SERVICE", "TF-GO-SQL-FROM-REQUEST", "TF-GO-SHELL", "TF-GO-PATH-TRAVERSAL", "TF-GO-SSRF", "TF-GO-TLS-OFF", "TF-GO-DB-NO-TLS", "TF-GO-WEAK-PASSWORD-HASH", "TF-GO-INSECURE-RANDOM", "TF-GO-COOKIE-NO-FLAGS", "TF-GO-JWT-NO-EXPIRY", "TF-GO-JWT-NO-ALG-CHECK", "TF-GO-JWT-HARDCODED-SECRET", "TF-GO-PII-IN-LOGS", "TF-GO-ERROR-TO-CLIENT", "TF-GO-AUTH-ERROR-IGNORED", "TF-GO-MASS-ASSIGNMENT", "TF-GO-TEMPLATE-HTML", "TF-GO-OPEN-REDIRECT", "TF-GO-PPROF-EXPOSED", "TF-GO-CORS-ANY-ORIGIN", "TF-GO-SERVER-NO-TIMEOUTS", "TF-GO-UPLOAD-NO-LIMIT", "TF-GO-UPLOAD-WORLD-READABLE", "TF-GO-UPLOAD-PUBLIC-DIR",
 }
 
 
@@ -719,7 +719,7 @@ def test_route_check_finds_the_middleware_gap_and_the_admin_route_without_a_role
     """1.D.3: PayDesk bad #4 (middleware leaves /api out) and #25 (admin salaries: login but no role)."""
     from code_reviewer.scanners.routes import RoutesScanner
     r = RoutesScanner(["/api/admin", "/api/payslips"]).scan((PAYDESK / "bad").resolve())
-    got = {(f.rule_id, f.severity.name) for f in r.findings}
+    got = {(f.rule_id, f.severity.name) for f in r.findings if not f.rule_id.startswith("OWN-")}
     assert got == {("ROUTE-MIDDLEWARE-SKIPS-API", "HIGH"), ("ROUTE-NO-ROLE-CHECK", "BLOCKER")}
     assert {x["path"] for x in r.routes} >= {"/api/admin/salaries", "/api/employees/:id", "/auth/callback"}
 
@@ -824,7 +824,8 @@ def test_agent_tools_are_checked_for_what_they_let_the_model_do():
     without approval, sending to any address, tool results not marked as data."""
     from code_reviewer.scanners.agent_tools import AgentToolsScanner
     got = {(f.rule_id, f.severity.name, f.title.split("'")[1] if "'" in f.title else "")
-           for f in AgentToolsScanner().scan((AGENTDESK / "bad").resolve()).findings}
+           for f in AgentToolsScanner().scan((AGENTDESK / "bad").resolve()).findings
+           if f.rule_id != "AGENT-SHARED-MEMORY"}
     assert got == {("AGENT-TOOL-RUNS-MODEL-INPUT", "BLOCKER", "run_sql"),
                    ("AGENT-TOOL-RUNS-MODEL-INPUT", "BLOCKER", "calculate"),
                    ("AGENT-TOOL-FETCHES-ANY-URL", "BLOCKER", "fetch_url"),
@@ -922,3 +923,41 @@ def test_trivy_result_with_an_unrated_vulnerability_is_reported_not_crashed(monk
     (tmp_path / "go.mod").write_text("module x\n")
     r = deps.TrivyScanner().scan(tmp_path)
     assert [(f.rule_id, f.severity.name) for f in r.findings] == [("DEP-golang.org/x/net@v0.0.0-2020", "HIGH")]
+
+
+
+OWNERSHIP_CASES = {"claims_portal": (["/admin", "/export"], ["/claims/import", "/claims/import-yaml"]),
+                   "paydesk": (["/api/admin", "/api/payslips"], []), "expensedesk": (["/reports/export", "/receipts"], []),
+                   "agentdesk": (["/admin", "/refunds"], []), "loandesk": (["/admin", "/reports/export"], [])}
+
+
+def test_records_are_tied_to_the_logged_in_user():
+    """The 'business logic' gaps of all five test pairs: IDOR by ID, lists of everyone's records, records loaded into
+    the AI by a caller-chosen ID, self-approval, bulk delete, identity taken from the request body."""
+    from code_reviewer.scanners.routes import RoutesScanner
+    expected = {
+        "claims_portal": {("NO-OWNER-CHECK", "GET /claims/search"), ("NO-OWNER-CHECK", "GET /claims/{claim_id}"),
+                          ("NO-OWNER-CHECK", "POST /assistant/ask")},
+        "paydesk": {("NO-OWNER-CHECK", "GET /api/employees/:id"), ("NO-OWNER-CHECK", "POST /api/assistant"),
+                    ("IDENTITY-FROM-REQUEST", "POST /api/assistant")},
+        "expensedesk": {("NO-OWNER-CHECK", "ANY /claims/:pk/"), ("SELF-APPROVAL", "ANY /claims/:pk/approve/"),
+                        ("NO-OWNER-CHECK", "ANY /claims/bulk-delete/")},
+        "agentdesk": {("IDENTITY-FROM-REQUEST", "POST /chat")},
+        "loandesk": {("NO-OWNER-CHECK", "ANY /loans/get"), ("SELF-APPROVAL", "ANY /admin/loans/approve")},
+    }
+    for name, (sensitive, staff) in OWNERSHIP_CASES.items():
+        fixtures = Path(__file__).parent / "fixtures" / name
+        bad = RoutesScanner(sensitive, staff).scan((fixtures / "bad").resolve())
+        got = {(f.rule_id[4:], f.title.split(": ")[-1]) for f in bad.findings if f.rule_id.startswith("OWN-")}
+        assert expected[name] <= got, (name, expected[name] - got)
+        good = RoutesScanner(sensitive, staff).scan((fixtures / "good").resolve())
+        assert not [f for f in good.findings if f.rule_id.startswith("OWN-")], name
+
+
+def test_one_shared_conversation_memory_is_reported_but_per_user_memory_is_not(tmp_path):
+    from code_reviewer.scanners.agent_tools import _shared_memory
+    (tmp_path / "shared.py").write_text('HISTORY = []\ndef r(m):\n    HISTORY.append({"role": "user", "content": m})\n')
+    (tmp_path / "per_user.py").write_text('HISTORY = {}\ndef r(u, m):\n'
+                                          '    HISTORY.setdefault(u, []).append({"role": "user", "content": m})\n')
+    texts = {p: p.read_text() for p in tmp_path.iterdir()}
+    assert [f.file for f in _shared_memory(tmp_path, texts)] == ["shared.py"]

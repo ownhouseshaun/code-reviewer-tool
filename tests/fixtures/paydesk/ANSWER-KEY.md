@@ -130,3 +130,5 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   (high): **37 of 40.** Still missed: #18, #28 (business logic); #10 still rated high rather than critical.
 - **After 0.9.15, command line, 2026-12-02:** #10 now critical (column names from the keys of an object passed in):
   **38 of 40 caught fully.** Still missed: #18, #28 (business logic). Good version: 0 findings.
+
+**After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any employee record by ID) and #28 (`employeeId` from the request into the AI, also reported as identity taken from the request) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
