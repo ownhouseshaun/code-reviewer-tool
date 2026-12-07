@@ -97,7 +97,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Cannot write the reports to {out.resolve()}: {exc.strerror}. Choose another folder with --out, "
                   "or (in Docker) run the container as your own user: --user \"$(id -u):$(id -g)\".", file=sys.stderr)
             return 2
-        source = Path(a.target).name if a.target.lower().endswith(".zip") else a.target if is_url else str(root)
+        if a.target.lower().endswith(".zip"):
+            from .app.intake import zip_fingerprint
+            source = f"{Path(a.target).name} (SHA-256 starts {zip_fingerprint(Path(a.target))})"
+        else:
+            source = a.target if is_url else str(root)
         try:
             outcome = run_review(root, label, Path(a.out), prof,
                                  fail_at=Severity[a.fail_at] if a.fail_at else None, ai=not a.no_ai,

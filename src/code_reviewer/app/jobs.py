@@ -85,7 +85,8 @@ class Worker:
                     kind, ref, typed_token = meta["kind"], meta["ref"], self.held.token(job.value)
                     value = str(self.held.open_zip(job.value, work / "code.zip")) if kind == "zip" else meta["value"]
                 if kind == "zip":
-                    log("Unpacking the zip safely")
+                    fingerprint = intake.zip_fingerprint(Path(value))
+                    log(f"Unpacking the zip safely (SHA-256 starts {fingerprint})")
                     root = intake.extract_zip(Path(value), work / "src", skipped)
                     if skipped:
                         log(f"Skipped {len(skipped)} link(s) in the zip (links are never followed): "
@@ -106,7 +107,8 @@ class Worker:
             notes = [f"link in the uploaded zip skipped, never followed: {s}" for s in skipped]
             outcome = run_review(root, name, self.store.report_dir(job.rid), prof, ai=job.ai,
                                  ai_settings=self.ai_settings(), progress=log, extra_notes=notes,
-                                 heartbeat=120, source=job.label or job.value)
+                                 heartbeat=120, source=(job.label or job.value)
+                                 + (f" (SHA-256 starts {fingerprint})" if kind == "zip" else ""))
             self.store.touch(job.pid)
             self.store.update_run(job.rid, state="done", outcome={
                 "passed": outcome.passed, "reasons": outcome.reasons, "counts": outcome.counts,

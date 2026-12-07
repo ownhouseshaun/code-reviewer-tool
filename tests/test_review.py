@@ -1012,3 +1012,57 @@ def test_upgrade_advice_explains_a_go_development_snapshot_and_a_module_with_no_
     advice = _fix_advice("golang.org/x/crypto", "v0.45.0", ["0.58.1-0.20261009181718-2f1f834330b2", "0.50.0"])
     assert "development snapshot" in advice and "tagged release" in advice
     assert "snapshot" not in _fix_advice("jinja2", "2.11.2", ["3.1.6"])
+
+
+def _fake_trivy_db(folder, days_old):
+    import json as _json
+    from datetime import datetime, timedelta, timezone
+    (folder / "db").mkdir(parents=True)
+    (folder / "db" / "trivy.db").write_text("db")
+    when = (datetime.now(timezone.utc) - timedelta(days=days_old)).isoformat().replace("+00:00", "Z")
+    (folder / "db" / "metadata.json").write_text(_json.dumps({"Version": 2, "UpdatedAt": when}))
+
+
+def _trivy_with_failing_update(monkeypatch, tmp_path, days_old):
+    import subprocess
+    from code_reviewer.scanners import deps
+    shipped, own = tmp_path / "shipped", tmp_path / "own"
+    _fake_trivy_db(shipped, days_old)
+    monkeypatch.setenv("TRIVY_CACHE_DIR", str(shipped))
+    monkeypatch.setenv("CODE_REVIEWER_TRIVY_CACHE", str(own))
+    real_access = deps.os.access
+    monkeypatch.setattr(deps.os, "access", lambda p, m: False if Path(p) == shipped else real_access(p, m))
+    monkeypatch.setattr(deps, "tool_cmd", lambda name: [name])
+    calls = []
+
+    def fake_run(cmd, cwd, timeout=900):
+        calls.append(cmd)
+        if "--skip-db-update" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, '{"Results": []}', "")
+        return subprocess.CompletedProcess(cmd, 1, "", "FATAL init error: failed to download vulnerability DB: "
+                                                        "open /opt/trivy-cache/db/trivy.db: permission denied")
+    monkeypatch.setattr(deps, "run", fake_run)
+    return deps.TrivyScanner(), own, calls
+
+
+def test_trivy_uses_a_writable_copy_and_says_how_old_the_database_is_when_it_cannot_update(monkeypatch, tmp_path):
+    scanner, own, calls = _trivy_with_failing_update(monkeypatch, tmp_path, days_old=2)
+    result = scanner.scan(tmp_path)
+    assert result.status == Status.RAN and "2 day(s) old" in result.detail
+    assert (own / "db" / "trivy.db").exists() and str(own) in calls[0]
+
+
+def test_trivy_refuses_to_vouch_when_its_database_is_too_old_to_trust(monkeypatch, tmp_path):
+    scanner, _, _ = _trivy_with_failing_update(monkeypatch, tmp_path, days_old=30)
+    with pytest.raises(RuntimeError, match="30 days old"):
+        scanner.scan(tmp_path)
+
+
+def test_reports_name_the_uploaded_zip_with_its_fingerprint(tmp_path):
+    import hashlib
+    import zipfile
+    from code_reviewer.app.intake import zip_fingerprint
+    z = tmp_path / "app.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("main.py", "print('hi')\n")
+    assert zip_fingerprint(z) == hashlib.sha256(z.read_bytes()).hexdigest()[:16].upper()
