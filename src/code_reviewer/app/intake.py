@@ -86,6 +86,17 @@ def extract_zip(zip_path: Path, dest: Path, skipped: list[str] | None = None) ->
     return entries[0] if len(entries) == 1 and entries[0].is_dir() else dest
 
 
+def zip_fingerprint(zip_path: Path) -> str:
+    """The start of the zip's SHA-256, shown with its name in every report so anyone can confirm which file was
+    reviewed (PowerShell: Get-FileHash file.zip; Linux/macOS: sha256sum file.zip)."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()[:16].upper()
+
+
 def check_git_url(url: str) -> str:
     u = urlparse(url.strip())
     if u.scheme != "https":

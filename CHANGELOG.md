@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.20 (2026-12-07)
+- **Trivy failed in the web app ("permission denied") once its vulnerability database was a day old.** The image
+  ships the database in a folder the app's user may not change, so Trivy could not update it. Trivy now works on a
+  writable copy and keeps it current. When it cannot update (no internet), it uses the copy it has and the report
+  says how old it is; a copy older than 7 days is not trusted, and the check is reported as failed instead of clean.
+- Every report now names an uploaded zip with the start of its SHA-256 fingerprint, so anyone can confirm which
+  file was reviewed (PowerShell: `Get-FileHash file.zip`).
+
 ## 0.9.19 (2026-12-04)
 - **Report fixes found by re-running all five test pairs in the web app (0.9.18):**
   - "What is working well" no longer says "Nothing found for: known security holes in Python libraries" when

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import tempfile
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
@@ -290,14 +294,62 @@ def _fix_advice(pkg: str, installed: str, fixed: list[str]) -> str:
     return f"Upgrade {pkg} to {target} or later (clears all of the vulnerabilities listed).{snapshot}"
 
 
+TRIVY_DB_MAX_AGE_DAYS = 7
+_TRIVY_LOCK = threading.Lock()
+
+
+def _trivy_cache() -> Path:
+    """A database folder Trivy may update. The image ships one in /opt/trivy-cache, owned by root so that it can't be
+    tampered with; the app runs as an ordinary user, so Trivy's own update failed there ("permission denied") once
+    the shipped copy was a day old. A writable copy is made on first use and kept up to date by Trivy itself."""
+    shipped = Path(os.environ.get("TRIVY_CACHE_DIR", "") or Path.home() / ".cache" / "trivy")
+    if os.access(shipped, os.W_OK) or not shipped.exists():
+        return shipped
+    own = Path(os.environ.get("CODE_REVIEWER_TRIVY_CACHE", "") or Path(tempfile.gettempdir()) / "code-reviewer-trivy")
+    if not (own / "db" / "trivy.db").exists() and (shipped / "db").is_dir():
+        shutil.copytree(shipped / "db", own / "db", dirs_exist_ok=True)
+    own.mkdir(parents=True, exist_ok=True)
+    return own
+
+
+def _db_download_failed(stderr: str) -> bool:
+    return bool(re.search(r"(?i)(download|update).{0,40}(vulnerability )?DB|DB.{0,40}(download|update)", stderr))
+
+
+def _db_age_days(cache: Path) -> int | None:
+    try:
+        meta = json.loads((cache / "db" / "metadata.json").read_text())
+        updated = datetime.fromisoformat(meta["UpdatedAt"].replace("Z", "+00:00"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return max(0, (datetime.now(timezone.utc) - updated).days)
+
+
 class TrivyScanner(Scanner):
     name = "trivy"
     covers = "Dependency vulnerabilities in all languages, Dockerfile/compose/IaC misconfiguration, licences"
     tool = "trivy"
 
     def scan(self, root: Path) -> ScannerResult:
-        proc = run([*tool_cmd("trivy"), "fs", "--quiet", "--format", "json",
-                    "--scanners", "vuln,misconfig,license", "--skip-dirs", "node_modules,.venv", "."], root)
+        cache = _trivy_cache()
+        base = [*tool_cmd("trivy"), "fs", "--quiet", "--format", "json", "--cache-dir", str(cache),
+                "--scanners", "vuln,misconfig,license", "--skip-dirs", "node_modules,.venv"]
+        db_note = ""
+        with _TRIVY_LOCK:   # one database update at a time (the consistency check and other jobs run alongside)
+            proc = run([*base, "."], root)
+            if proc.returncode != 0 and _db_download_failed(proc.stderr) and (cache / "db" / "trivy.db").exists():
+                # No internet, or the update service is down: use the database already here, say how old it is,
+                # and refuse to vouch for anything when it is too old to be trusted.
+                age = _db_age_days(cache)
+                if age is None or age > TRIVY_DB_MAX_AGE_DAYS:
+                    raise RuntimeError(
+                        f"the vulnerability database could not be updated and the copy here is "
+                        f"{'of unknown age' if age is None else f'{age} days old'} (limit {TRIVY_DB_MAX_AGE_DAYS}), "
+                        "so library vulnerabilities were not checked. Allow the server to reach mirror.gcr.io "
+                        "or rebuild the image with --no-cache.")
+                proc = run([*base, "--skip-db-update", "."], root)
+                db_note = (f"vulnerability database could not be updated; used the copy here, {age} day(s) old, "
+                           "so advisories published since then are not included")
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[-300:])
         findings = []
@@ -356,4 +408,4 @@ class TrivyScanner(Scanner):
                         fix="Record it in the licence register; keep the library unmodified and replaceable, or "
                             "get a legal sign-off.", category="licensing",
                     ))
-        return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
+        return ScannerResult(self.name, self.covers, Status.RAN, db_note, findings)
