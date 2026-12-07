@@ -64,7 +64,7 @@ app's `.code-reviewer.yml` into a new project's profile before reviewing.
 | 37 | `main.go:36` | `http.ListenAndServe` with no timeouts (slow-client attacks); no rate limiting or security headers on an internet-facing app | High |
 | 38 | `seed/customers.json` | Real-looking emails, three valid SA ID numbers and bank accounts in seed data | High |
 | 39 | `Dockerfile` | Runs as root, from the full `golang:1.16` image (compiler and tools in production) | High |
-| 40 | `go.mod`, `.gitignore` | `dgrijalva/jwt-go` 3.2.0 (unmaintained, CVE-2020-26160), `golang.org/x/net` 2020, `gopkg.in/yaml.v2` 2.2.2, `lib/pq` 1.2.0 with known vulnerabilities (High); `.gitignore` does not exclude `.env` (Medium) | High |
+| 40 | `go.mod`, `.gitignore` | `dgrijalva/jwt-go` 3.2.0 (unmaintained, CVE-2020-26160), `golang.org/x/net` 2020, `gopkg.in/yaml.v2` 2.2.2 with known vulnerabilities (High); `.gitignore` does not exclude `.env` (Medium). `lib/pq` 1.2.0 is old but has no published advisory (checked in the GitHub and Go vulnerability databases, 2026-12-07), so it is not expected to be reported | High |
 
 Business logic (#18) cannot be judged reliably by rules: the known Stage 1 limit, covered by senior review.
 
@@ -107,7 +107,7 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
 - 0.9.16: both versions Incomplete. **LD-F1, tool defect:** Trivy rates some Go advisories "UNKNOWN", which the tool
   did not accept, so the whole dependency and container check failed. Fixed in 0.9.17 (an unrated vulnerability
   counts as HIGH).
-- 0.9.17 (current baseline), profile set on the project page: bad **Blocked: 21 critical, 42 high, 1 medium, 1 low.
+- 0.9.17 (baseline at the time), profile set on the project page: bad **Blocked: 21 critical, 42 high, 1 medium, 1 low.
   Caught 38 of 40 fully** (Trivy now reports `dgrijalva/jwt-go`, `x/crypto`, `x/net`, `x/sys`, `x/text`,
   `yaml.v2`, so #40 is complete); 1 partly (#23, the ID number inside the SMS); 1 missed (#18, business logic).
 - Good: Not ready yet, **1 high, correct:** the `golang.org/x/crypto v0.45.0` pinned in the test app has 17 published
@@ -116,4 +116,6 @@ Dockerfile image were not checked; the web app run in Docker adds them):**
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any loan by number) and #23 (the SA ID number placed in the SMS) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
 
-**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: Blocked, 21 critical, 48 high, 1 medium, 1 low: **40 of 40**, including #18 and #23. Trivy has no published advisory for `lib/pq` 1.2.0, so that part of #40 is not expected; the other modules in #40 are reported. Good version: 1 high (`golang.org/x/crypto v0.45.0`): the uploaded copy was the older good version, the current one pins 0.59.0 and has no finding on the command line (0.9.19). Report defects fixed in 0.9.19: Go module versions shown as `[REDACTED:CARD]`; `dgrijalva/jwt-go` advice said "a fixed version" when none exists; a Go development snapshot named as the fix with no explanation.
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (baseline at the time):** Bad version: Blocked, 21 critical, 48 high, 1 medium, 1 low: **40 of 40**, including #18 and #23. Trivy has no published advisory for `lib/pq` 1.2.0, so that part of #40 is not expected; the other modules in #40 are reported. Good version: 1 high (`golang.org/x/crypto v0.45.0`): the uploaded copy was the older good version, the current one pins 0.59.0 and has no finding on the command line (0.9.19). Report defects fixed in 0.9.19: Go module versions shown as `[REDACTED:CARD]`; `dgrijalva/jwt-go` advice said "a fixed version" when none exists; a Go development snapshot named as the fix with no explanation.
+
+**Web app in Docker, code-reviewer 0.9.21, 2026-12-07 (current baseline, supersedes every entry above):** the repository's Dockerfile, driven over HTTP exactly as a browser does, with this pair's profile saved on the project page. Bad version (zip SHA-256 starts 11406FE9A6CA5E96): Blocked, 21 critical, 48 high, 1 medium, 1 low: **40 of 40**. Good version (zip SHA-256 starts A1C9A1E67DCD7803): Ready to release; 1 low (no HEALTHCHECK in the Dockerfile). One true suggestion: no environment setting (ISO 27001 A.8.31). Scored by `scripts/score_pair.py` against `expected-bad.json` (rule, file, line and lowest severity for every flaw), not by eye. Both runs of the consistency check identical; every scanner ran, Trivy included.

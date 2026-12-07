@@ -22,8 +22,27 @@ FIX = (
 
 
 def _mask(s: str) -> str:
+    """The line with the value hidden. A `NAME = value` line keeps its name so the reader can find the setting;
+    anything else is hidden completely: even its first characters can be part of the credential (AKIA..., ghp_...)."""
     s = s.strip()
-    return s[:4] + "…" + f"({len(s)} chars, masked)" if len(s) > 8 else "(masked)"
+    m = ASSIGNMENT.match(s)
+    if m and m.group(3).strip() and _safe_name(m.group(1)):
+        value = m.group(3).strip()
+        return f"{m.group(1)}{m.group(2)}[REDACTED:SECRET] ({len(value)} characters)"
+    return f"[REDACTED:SECRET] ({len(s)} characters)"
+
+
+def _safe_name(name: str) -> bool:
+    """Only an ordinary setting name is shown (JWT_SECRET, smtp.password). Anything that could itself be part of a
+    credential (AKIA..., ghp_..., long or number-heavy strings) is masked with the rest."""
+    bare = name.removeprefix("export").strip().strip("\"'")
+    return (len(bare) <= 40 and not re.search(r"\d{3,}", bare)
+            and bool(re.search(r"key|secret|token|pass|pwd|auth|api|credential|private|jwt|dsn|url|conn|salt|"
+                               r"cert|sign|session|cookie|webhook|access", bare, re.I)))
+
+
+# NAME = value, NAME: value, export NAME=value, "name": "value". The name is letters, digits, _ . - only.
+ASSIGNMENT = re.compile(r'^((?:export\s+)?["\']?[A-Za-z_][\w.-]{0,60}["\']?)(\s*[:=]\s*)(.*)$')
 
 
 class SecretsScanner(Scanner):
@@ -78,6 +97,7 @@ class SecretsScanner(Scanner):
                                    set(Path(rel(root, item.get("File", ""))).parts[:-1]) & EXCLUDED_DIRS):
                     continue
                 seen.add(key)
+                text = ""
                 if not item.get("Commit"):
                     text = _line(root / item.get("File", ""), item.get("StartLine"))
                     reason = _placeholder_secret(text) or _file_hash(text)
@@ -91,7 +111,10 @@ class SecretsScanner(Scanner):
                     severity=Severity.BLOCKER,
                     title=f"Committed secret: {item.get('Description', 'credential')}{where}",
                     file=rel(root, item.get("File", "")), line=item.get("StartLine"),
-                    tool="gitleaks", evidence=item.get("Match", "")[:160], why=WHY, fix=FIX,
+                    # In current files show the setting with its value masked; gitleaks' own redacted match is
+                    # often the bare word REDACTED (when the whole match is the key), which tells the reader nothing.
+                    tool="gitleaks", evidence=_mask(text) if not commit and text else item.get("Match", "")[:160],
+                    why=WHY, fix=FIX,
                     category="secrets",
                 ))
         detail = "scanned current files and full git history" if has_git else "scanned current files (no .git folder)"

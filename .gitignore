@@ -6,3 +6,6 @@ review-output/
 .env
 .env.*
 !.env.example
+
+# Planted flaw in a test application: a committed .env (see tests/fixtures/claims_portal/ANSWER-KEY.md #1, #2).
+!tests/fixtures/claims_portal/bad/.env

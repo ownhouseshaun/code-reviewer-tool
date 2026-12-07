@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9.21 (2026-12-07)
+- **Test pair 1 (Claims Portal) was missing two of its 40 planted flaws.** The committed `.env` (#1) and its three
+  secrets (#2) were never in the repository, because the repository's own `.gitignore` kept the file out, so every
+  zip built from the repository silently tested 38 flaws. The file is restored (fake values) and allowed explicitly.
+- **Machine-checked answer keys.** Each test pair now has `expected-bad.json`: every planted flaw with the rule, file,
+  line and lowest acceptable severity that counts as catching it. `scripts/score_pair.py` scores any review against it,
+  so "40 of 40" is checked by a program instead of by eye. The web app is now verified end to end (the Docker image,
+  driven over HTTP like a browser) before a release is handed over.
+- Bandit findings say what they mean and how to fix them, instead of only a CWE number. For an MD5 or SHA-1 password
+  hash, Bandit's own title suggests `usedforsecurity=False`, which only silences the warning; the advice now says to
+  use bcrypt or argon2.
+- Committed-secret findings show the setting's name with the value hidden (`AWS_ACCESS_KEY_ID = [REDACTED:SECRET]
+  (22 characters)`), instead of a bare "REDACTED" or the first characters of the line. Anything that could itself be
+  part of a credential (`AKIA...`, `ghp_...`) is hidden completely. (Secret findings get new fingerprints as a result.)
+- When the profile says the project uses no AI, the report no longer says "ai.approved_providers is empty, so that
+  check is off": the stricter check (any AI provider in the code is flagged) is the one that applies.
+- The ISO coverage counts add up: items that do not apply to the project (AI logging in a project without AI) are
+  counted as "not applicable" in both reports, instead of missing from the technical report's totals and counted as
+  "checked and clear" in the summary.
+- **Found by the end-to-end run of the web app:**
+  - Library-vulnerability findings (Trivy, pip-audit, npm audit) and Trivy's Dockerfile findings ("Image user should
+    not be 'root'") now say what they mean, with the most serious advisory in its own words; before, they had a fix
+    but no explanation. npm audit findings name the installed version ("tinypool 0.8.4: known vulnerabilities
+    (affected versions <=2.1.1)") and say when a package is flagged only because of one it depends on.
+  - Bank account numbers in quoted code (`"bank_account": "62004518872"`, `accountNumber`, `iban`) are hidden in the
+    reports like ID numbers and email addresses already were. The name decides, so order numbers are left alone. The
+    same rule protects code sent to the AI review when Stage 2 is enabled. (Findings whose evidence held a bank
+    account number get new fingerprints.)
+  - "Worth improving" no longer tells the owner to add what the code already does in Go, Django or React:
+    `os.Getenv`, `go.sum`, `db.QueryRowContext(ctx, "... $1")`, `requireLogin`, Django forms and serializers,
+    `Depends(auth.current_user)`, a "login failed" log line, and React's own escaping (when nothing switches it off)
+    all count. The ISO 27001 table followed the same mistake ("gap" for A.8.15 Logging on code that logs failed
+    logins). The good test versions now get only suggestions that are true.
+  - One licence finding per library: sharp's LGPL image library was reported 14 times, once per operating system
+    build; it is now one finding listing the builds.
+  - Test pair 5 (LoanDesk) answer key: `lib/pq` 1.2.0 has no published vulnerability (checked in the GitHub and Go
+    vulnerability databases), so it is no longer listed as a planted flaw that must be reported.
+
 ## 0.9.20 (2026-12-07)
 - **Trivy failed in the web app ("permission denied") once its vulnerability database was a day old.** The image
   ships the database in a folder the app's user may not change, so Trivy could not update it. Trivy now works on a

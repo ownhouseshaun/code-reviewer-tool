@@ -38,5 +38,17 @@
  [
   "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
   "PRIVATE_KEY"
+ ],
+ [
+  "{\"name\": \"Lerato\", \"bank_account\": \"62004518872\"}",
+  "BANK_ACCOUNT"
+ ],
+ [
+  "accountNumber: 4074412290,",
+  "BANK_ACCOUNT"
+ ],
+ [
+  "iban = 'GB82WEST12345698765432'",
+  "BANK_ACCOUNT"
  ]
 ]

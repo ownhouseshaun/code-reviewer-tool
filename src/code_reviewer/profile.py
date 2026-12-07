@@ -188,7 +188,9 @@ def load(root: Path) -> Profile:
             p.ai[k] = _as_list(p.ai[k])
             if not p.ai[k]:
                 del p.ai[k]
-                p.problems.append(f"ai.{k} is empty, so that check is off until the owner fills it in.")
+                # With uses_ai: false the stricter check applies instead: any AI provider in the code is flagged.
+                if p.ai.get("uses_ai", True) not in (False, "n", "no", "false"):
+                    p.problems.append(f"ai.{k} is empty, so that check is off until the owner fills it in.")
     p.approved_services = _as_list(raw["approved_services"]) if raw.get("approved_services") else None
     p.sensitive_routes = _as_list(raw.get("sensitive_routes"))
     p.staff_only_routes = _as_list(raw.get("staff_only_routes"))

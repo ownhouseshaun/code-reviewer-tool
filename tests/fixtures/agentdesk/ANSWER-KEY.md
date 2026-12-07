@@ -111,7 +111,7 @@ for an approval step.
   serialised record holds only safe fields, so it reports it.
 - Fixed: AD-F1, AD-D1 to AD-D10.
 
-**Web app in Docker, code-reviewer 0.9.14, 2026-12-02 (current baseline):**
+**Web app in Docker, code-reviewer 0.9.14, 2026-12-02 (baseline at the time):**
 - Bad version: Blocked: 22 critical, 32 high, 4 medium, 4 low (Trivy rates PyJWT and langchain critical; 14 AI
   safety weaknesses reported). **Scored flaw by flaw from the full report: 38 of 40 caught fully, at the right
   severity or higher; 0 partly; 0 too low; 2 missed, both business logic (#13, #32).**
@@ -119,4 +119,6 @@ for an approval step.
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #13 (`customer_id` from the request body) and #32 (one shared conversation memory) now caught: **40 of 40** on the command line. The good version's refund approval now refuses a staff member's own refund (the tool was right that nothing stopped it). Good version: nothing at medium or above.
 
-**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: Blocked, 22 critical, 36 high, 4 medium, 4 low: **40 of 40**, including #13 and #32. Good version: 1 high (OWN-SELF-APPROVAL on `/refunds/approve`). The uploaded copy was the older good version without the `customer_id <> %s` guard, so the finding was correct for that copy; the current copy has no finding on the command line (0.9.19).
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (baseline at the time):** Bad version: Blocked, 22 critical, 36 high, 4 medium, 4 low: **40 of 40**, including #13 and #32. Good version: 1 high (OWN-SELF-APPROVAL on `/refunds/approve`). The uploaded copy was the older good version without the `customer_id <> %s` guard, so the finding was correct for that copy; the current copy has no finding on the command line (0.9.19).
+
+**Web app in Docker, code-reviewer 0.9.21, 2026-12-07 (current baseline, supersedes every entry above):** the repository's Dockerfile, driven over HTTP exactly as a browser does, with this pair's profile saved on the project page. Bad version (zip SHA-256 starts EB75EE2297622FB7): Blocked, 22 critical, 36 high, 4 medium, 4 low: **40 of 40**. Good version (zip SHA-256 starts DA951073189DDDB3): Ready to release, no findings. One true suggestion: request bodies are read without a schema. Scored by `scripts/score_pair.py` against `expected-bad.json` (rule, file, line and lowest severity for every flaw), not by eye. Both runs of the consistency check identical; every scanner ran, Trivy included.
