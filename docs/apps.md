@@ -37,9 +37,10 @@ docker run -d --name code-reviewer-web -p 127.0.0.1:8600:8600 -v cr-data:/data -
 Then open http://localhost:8600 (reachable from this PC only). Remove it with `docker rm -f code-reviewer-web`,
 `docker volume rm cr-data` and `docker rmi code-reviewer`.
 
-The build takes a few minutes. Trivy, gitleaks and Node.js come from their official images on Docker Hub (the same
-place as the Python base image), and only git is installed from Debian. Every step that downloads has a time limit,
-so a stalled connection stops the build with a message instead of leaving it hanging.
+The build takes a few minutes. Everything it needs comes from official images on Docker Hub, the same place as the
+Python base image: Trivy, gitleaks, Node.js, and git from Debian's own `buildpack-deps` image. Nothing is downloaded
+from GitHub or from Debian's package servers. The other downloads (the Python packages and Trivy's vulnerability
+database) have time limits, so a stalled connection stops the build with a message instead of leaving it hanging.
 
 ## Adding a project: new or existing
 

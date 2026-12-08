@@ -1,9 +1,9 @@
 # code-reviewer with every scanner installed. Build on the server (it needs internet access once).
 #
-# Trivy, gitleaks and Node.js come from their official images on Docker Hub, the same place as the Python base image:
-# nothing is downloaded from GitHub and no long list of Debian packages is installed, so the build is quick and every
-# download shows progress and is retried by Docker. Every step that uses the network has a time limit, so a stalled
-# connection fails the build with a message instead of leaving it hanging.
+# Everything comes from official images on Docker Hub, the same place as the Python base image: Trivy, gitleaks,
+# Node.js, and git from Debian's own buildpack-deps image (the same Debian release and git package apt would install).
+# Nothing is downloaded from GitHub or from Debian's package servers, which can be slow or unreachable from some
+# networks, and Docker shows progress for every download and retries it.
 # "latest" uses the newest release; pin one with e.g. --build-arg TRIVY_VERSION=0.77.0 --build-arg GITLEAKS_VERSION=v8.30.1
 ARG TRIVY_VERSION=latest
 ARG GITLEAKS_VERSION=latest
@@ -13,17 +13,30 @@ FROM aquasec/trivy:${TRIVY_VERSION} AS trivy
 FROM zricethezav/gitleaks:${GITLEAKS_VERSION} AS gitleaks
 FROM node:${NODE_VERSION}-slim AS node
 
+# git and every library it uses (for https repository links), gathered under /staging at their own paths.
+FROM buildpack-deps:trixie-scm AS git
+RUN set -eu; mkdir -p /staging; \
+    for f in /usr/bin/git /usr/lib/git-core/*; do \
+      if [ -f "$f" ] && [ -x "$f" ]; then ldd "$f" 2>/dev/null | awk '/=> \//{print $3}'; fi; \
+    done | sort -u > /tmp/libs; \
+    cp -a --parents /usr/bin/git /usr/lib/git-core /usr/share/git-core /staging/; \
+    while read -r lib; do \
+      dir=$(dirname "$(readlink -f "$lib")"); mkdir -p "/staging$dir"; cp -L "$lib" "/staging$dir/"; \
+    done < /tmp/libs
+
 FROM python:3.14-slim
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-# git is needed for repository links. apt gives up on a stalled mirror after 30 seconds and retries 5 times.
+COPY --from=git /staging/ /opt/git-staging/
+# Libraries the base image already has are kept (--update=none); only the missing ones are added. Then every git
+# program is checked: a library that is missing or too old for it stops the build here, with its name.
 RUN set -eu; \
-    apt_opts="-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"; \
-    apt-get $apt_opts update; \
-    DEBIAN_FRONTEND=noninteractive apt-get $apt_opts install -y --no-install-recommends git ca-certificates; \
-    rm -rf /var/lib/apt/lists/*; \
+    cp -r --update=none /opt/git-staging/. /; rm -rf /opt/git-staging; ldconfig; \
+    for f in /usr/bin/git /usr/lib/git-core/*; do \
+      if [ -f "$f" ] && [ -x "$f" ] && ldd "$f" 2>&1 | grep "not found"; then echo "git can't run: $f" >&2; exit 1; fi; \
+    done; \
     ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm; \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; \
     git --version; gitleaks version; trivy --version | head -1; echo "node $(node --version), npm $(npm --version)"
