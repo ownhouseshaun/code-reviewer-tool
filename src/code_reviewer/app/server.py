@@ -250,9 +250,11 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
                    from_brief=[k for k in q.get("from_brief", "").split(",") if k in brief_mod.PROFILE_KEYS])
         if proj.get("kind") != "new":
             return page("project.html", request, **ctx)
-        b = store.brief(proj["id"])
-        ctx.update(b=b, sections=brief_mod.SECTIONS, progress=brief_mod.progress(b), advice=brief_mod.advice(b),
+        b = brief_mod.normalise(store.brief(proj["id"]))
+        today = timefmt.now().date()
+        ctx.update(b=b, sections=brief_mod.SECTIONS, progress=brief_mod.progress(b), advice=brief_mod.advice(b, today),
                    levels=brief_mod.LEVELS, applies=brief_mod.applies, conditions=brief_mod._conditions(b),
+                   need_of=brief_mod.need_of, tl=brief_mod.timeline(b, today),
                    brief_meta=store.brief_meta(proj["id"]), brief_saved=q.get("brief_saved") == "1",
                    locked=brief_mod.PROFILE_KEYS, essential=brief_mod.ESSENTIAL, when=brief_mod.WHEN)
         return page("new_project.html", request, **ctx)
@@ -275,7 +277,7 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             raise HTTPException(404, "No such project.")
         if proj.get("kind") != "new":
             raise HTTPException(400, "Only new projects have a project brief.")
-        b = brief_mod.from_form(form)
+        b = brief_mod.from_form(form, store.brief(pid))   # questions not shown keep their earlier answers
         store.save_brief(pid, b, user["u"])
         current = answers_of(store.profile_text(pid))
         current["name"] = proj["name"]
