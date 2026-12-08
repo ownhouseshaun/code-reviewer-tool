@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker build -t code-reviewer .
+      - name: git works in the image, https links included
+        run: docker run --rm --entrypoint git code-reviewer ls-remote https://github.com/octocat/Spoon-Knife.git HEAD
       - name: The command reviews the planted-flaw fixture with every scanner
         run: |
           mkdir -p out

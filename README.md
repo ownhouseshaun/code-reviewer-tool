@@ -4,7 +4,7 @@ One command that reviews any TForge project for security holes, leaked secrets, 
 data protection and AI-governance gaps, and gives a clear result: **Ready to release**, **Not ready yet** (high issues to fix or give an owner), **Blocked** (critical issues) or **Incomplete** (a check could not run). The report follows the layout
 of the manager's reviews: verdict, fix order, findings with evidence and fixes, what was and wasn't checked.
 
-Status: **0.9.22**, Stage 1 (automated review, no AI): the command, an installed app (Windows, macOS, Linux) and a web app, all on one engine. See [docs/apps.md](docs/apps.md). Principles and roadmap: [docs/roadmap.md](docs/roadmap.md).
+Status: **0.9.23**, Stage 1 (automated review, no AI): the command, an installed app (Windows, macOS, Linux) and a web app, all on one engine. See [docs/apps.md](docs/apps.md). Principles and roadmap: [docs/roadmap.md](docs/roadmap.md).
 
 To add a rule, scanner or policy, see [docs/extending.md](docs/extending.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 

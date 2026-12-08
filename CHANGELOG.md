@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.23 (2026-12-08)
+- **The Docker build no longer downloads anything from Debian's servers.** On some networks those servers are slow or
+  unreachable, and the build sat at the git install step for over an hour. git now comes from Debian's official
+  `buildpack-deps:trixie-scm` image on Docker Hub, the same place as the Python base image and the other tools: the
+  same Debian release and git version apt installed (2.47.3), with the libraries git needs for https repository
+  links. The base image's own libraries are never replaced. The build checks every git program before finishing,
+  so a missing or outdated library stops it with the library's name instead of producing an image whose git fails
+  later. The CI image build now also fetches from a public https repository with the image's git. A clean build
+  took 1.5 minutes in testing.
+
 ## 0.9.22 (2026-12-08)
 - **New projects start with a project brief (1.A.12).** Adding a project now asks "Is this a new or an existing
   project?". An existing project opens on "Review the code" as before. A new project, with no code yet, opens on a
