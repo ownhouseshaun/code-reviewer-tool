@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.9.22 (2026-12-08)
+- **New projects start with a project brief (1.A.12).** Adding a project now asks "Is this a new or an existing
+  project?". An existing project opens on "Review the code" as before. A new project, with no code yet, opens on a
+  project brief: what it is and for whom, the problem and measurable goals, users, roles and sign-in, the first
+  release's features, the information it holds, AI use, outside services, hosting, quality targets, sector rules and
+  who runs it after launch. The questions follow how established teams start a product (product requirements
+  documents, Amazon's PR/FAQ, the Microsoft SDL requirements phase, NIST SSDF PO.1, OWASP SAMM, ISO/IEC 27001 A.5.8)
+  and the law (POPIA's conditions and impact assessment, the EU AI Act's prohibited and high-risk uses, ISO/IEC
+  42001/42005). Questions that only apply to some projects become essential when the answers show they do (personal
+  information brings purpose, sources, retention, marketing consent and automated decisions; children bring consent;
+  sending personal information abroad, including to an AI provider, brings the s72 basis). From the answers, by
+  fixed rules and without AI (project plans are TForge IP):
+  - advice on what is missing, contradictory or too thin to plan from, and on decisions needed before design
+    (special information, transfers abroad and s57 prior authorisation, prohibited AI practices, which stop the
+    project, and high-risk AI, sector rules);
+  - a product and development plan, as a page or a Markdown download: access-control matrix, scope, privacy duties,
+    AI controls, security requirements, quality targets, a phased roadmap and the open questions;
+  - the project profile filled in (owner, description, exposure, users, information held, regions, AI providers and
+    models, outside services). On a new project these settings come only from the brief, so the two can't disagree.
+    An unanswered question leaves the stricter default in place, so an unfinished brief never makes reviews more
+    lenient.
+- **The Stage setting is removed from the profile.** The stage is set by the new-or-existing question and can't be
+  changed later. Projects added before 0.9.22 keep the stage they had.
+- **Security fix: an uploaded zip could make the server run a command.** A zip holding a `.git` folder brings its
+  own git settings, and git obeyed them while the secrets scan read the history (for example a "textconv" diff
+  filter). Git now runs on reviewed code with those settings overridden and the machine's own git settings ignored,
+  and history is read with `--no-textconv --no-ext-diff --no-show-signature`. A `.git` that points at another folder
+  (a link, `commondir`, an alternates file) is not followed, so another repository on the server can't be scanned
+  into a report; the report says the history was not scanned and why. A repository owned by another user (a folder
+  mounted into the Docker image, as Docker Desktop on Windows shows it) is now read instead of refused, which had
+  made such reviews Incomplete. When gitleaks can't run, the report says why instead of "file not found".
+- **The Docker build no longer hangs.** Trivy, gitleaks and Node.js are copied from their official images on Docker
+  Hub instead of being downloaded from GitHub, and npm no longer comes with several hundred Debian packages; only git
+  is installed from Debian, with a 30-second time limit and 5 retries. Trivy's database download has a time limit
+  and 3 tries. A stalled connection now stops the build with a message. (A clean build took 1.5 minutes in testing.)
+- Names typed into the profile or the brief can't break the profile file (a name with `:` or `]` is quoted).
+
 ## 0.9.21 (2026-12-07)
 - **Test pair 1 (Claims Portal) was missing two of its 40 planted flaws.** The committed `.env` (#1) and its three
   secrets (#2) were never in the repository, because the repository's own `.gitignore` kept the file out, so every

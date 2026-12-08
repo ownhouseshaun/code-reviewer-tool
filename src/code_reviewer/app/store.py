@@ -54,7 +54,10 @@ class Store:
             raise KeyError(pid)
         return json.loads(meta.read_text())
 
-    def create_project(self, name: str, profile_yaml: str, created_by: str = "") -> str:
+    def create_project(self, name: str, profile_yaml: str, created_by: str = "", kind: str = "existing") -> str:
+        """kind: "existing" (code already written: review it) or "new" (nothing built yet: the brief comes first)."""
+        if kind not in ("new", "existing"):
+            raise ValueError(kind)
         with _LOCK:
             base = slug(name)
             pid, n = base, 2
@@ -64,7 +67,8 @@ class Store:
             d.mkdir()
             (d / "profile.yml").write_text(profile_yaml)
             (d / "project.json").write_text(json.dumps(
-                {"id": pid, "name": name, "created": _now(), "updated": _now(), "created_by": created_by}, indent=1))
+                {"id": pid, "name": name, "kind": kind, "created": _now(), "updated": _now(),
+                 "created_by": created_by}, indent=1))
             return pid
 
     def touch(self, pid: str) -> None:
@@ -109,6 +113,28 @@ class Store:
             d = self._pdir(pid)
             (d / "profile.yml").write_text(text)
             meta = self.project(pid)
+            meta["updated"] = _now()
+            (d / "project.json").write_text(json.dumps(meta, indent=1))
+
+    def brief(self, pid: str) -> dict:
+        """A new project's brief (see brief.py); empty until it is first saved."""
+        f = self._pdir(pid) / "brief.json"
+        return json.loads(f.read_text()).get("answers", {}) if f.exists() else {}
+
+    def brief_meta(self, pid: str) -> dict:
+        f = self._pdir(pid) / "brief.json"
+        if not f.exists():
+            return {}
+        data = json.loads(f.read_text())
+        return {k: data.get(k, "") for k in ("updated", "updated_by")}
+
+    def save_brief(self, pid: str, answers: dict, by: str = "") -> None:
+        with _LOCK:
+            d = self._pdir(pid)
+            meta = self.project(pid)
+            tmp = d / "brief.json.tmp"
+            tmp.write_text(json.dumps({"answers": answers, "updated": _now(), "updated_by": by}, indent=1))
+            tmp.replace(d / "brief.json")
             meta["updated"] = _now()
             (d / "project.json").write_text(json.dumps(meta, indent=1))
 

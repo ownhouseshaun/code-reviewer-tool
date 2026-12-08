@@ -37,6 +37,36 @@ docker run -d --name code-reviewer-web -p 127.0.0.1:8600:8600 -v cr-data:/data -
 Then open http://localhost:8600 (reachable from this PC only). Remove it with `docker rm -f code-reviewer-web`,
 `docker volume rm cr-data` and `docker rmi code-reviewer`.
 
+The build takes a few minutes. Trivy, gitleaks and Node.js come from their official images on Docker Hub (the same
+place as the Python base image), and only git is installed from Debian. Every step that downloads has a time limit,
+so a stalled connection stops the build with a message instead of leaving it hanging.
+
+## Adding a project: new or existing
+
+Every project is added with a name and one question: **is this a new or an existing project?**
+
+- **Existing project** (the code is already written): the project page opens on "Review the code". Its profile is an
+  existing project's: strict by default, and open problems can be recorded as known issues with owners and due dates.
+- **New project** (nothing is built yet): the project page opens on the **project brief** instead of a code upload.
+  The brief asks what the product is and for whom, the problem and measurable goals, users, roles and sign-in, the
+  first release's features, the information it holds (POPIA), AI use (EU AI Act screening), outside services,
+  hosting, quality targets, sector rules and who runs it after launch. Save as often as you like. From the answers,
+  by fixed rules and without AI, the page shows:
+  - **What is missing or needs attention**: unanswered questions that apply to this project, contradictions
+    ("internal" but used by customers), answers too thin to plan from (goals without a number), and decisions the law
+    or the risk calls for before design (special information, transfers abroad, prohibited or high-risk AI use).
+  - **A product and development plan** to open or download (Markdown): the product, access-control matrix, scope,
+    privacy duties, AI controls, security requirements, quality targets, a roadmap from agreeing the brief to running
+    it, and the open questions.
+  - **The project profile, filled in from the brief**: owner, description, who can reach it, users, the information
+    it holds, regions, AI providers and models, outside services. On a new project these come only from the brief, so
+    the two can never disagree; routes, folders to skip and notes are still set on the profile.
+  - **Review the code**, for when the first code is written. A new project fails at MED from the first commit and
+    can't park known issues.
+
+The stage is set by this question and can't be changed on the profile afterwards. Projects added before 0.9.22 keep
+the stage their profile already had.
+
 ## Web app: on a dedicated server (after testing)
 
 ```bash

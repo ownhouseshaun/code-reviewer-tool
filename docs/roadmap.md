@@ -82,6 +82,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [!] 1.A.9 Installed app allowed to run on TForge PCs. *Waits for:* IT decision on code signing or allow-listing (SentinelOne)
 - [ ] 1.A.10 Move the repository to Bitbucket. *Done when:* CI, Docker build and self-review run there
 - [ ] 1.A.11 Docker health check. *Done when:* `docker ps` shows the web app healthy and the Trivy note is gone
+- [x] 1.A.12 New or existing asked when a project is added; new projects start with a project brief (product, users and access, scope, POPIA, AI screening, services, hosting, quality, sector, operations) that gives advice on what is missing, a product and development plan, and the profile filled in; the Stage setting is removed from the profile (0.9.22)
 
 ### 1.B Accuracy and trust
 - [x] 1.B.1 Same code gives the same counts (analysis time limits are coverage notes) (0.9.0)
@@ -107,7 +108,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [ ] 1.C.4 POPIA in full: every section that places a duty (conditions s8–s25, s26–35, s55, s57–58, s69, s71, s72) mapped as code / evidence / notification. *Done when:* register shows POPIA APPLIED
 - [ ] 1.C.5 POPIA code checks: privacy notice and consent, access/correction/deletion, minimality, retention jobs, marketing consent (s69), automated decisions with human review (s71), transfers (s72)
 - [ ] 1.C.6 POPIA 2025 regulation amendments (eServices breach reporting, recorded marketing consent)
-- [ ] 1.C.7 EU AI Act Art 5 prohibited-practice screening in the profile (from the ISO 42001 screening template); any "yes" is a BLOCKER
+- [~] 1.C.7 EU AI Act Art 5 prohibited-practice screening in the profile (from the ISO 42001 screening template); any "yes" is a BLOCKER. Started in 0.9.22: a new project's brief screens the Art 5 practices and any "yes" is a "Stop: must not be built" item in its advice and plan. Still to do: existing projects, and a BLOCKER in the review
 - [ ] 1.C.8 EU AI Act risk classification (prohibited / high-risk Annex III / transparency / minimal) and the duties that follow (Art 9–15, 17, 26, 27, 72, 73, 4, 50, 53–55). *Done when:* register shows the EU AI Act APPLIED
 - [ ] 1.C.9 Art 50 transparency checked in code (users told they deal with AI; AI content labelled)
 - [ ] 1.C.10 NIST AI RMF: all functions, categories and subcategories mapped. *Done when:* register shows NIST APPLIED
