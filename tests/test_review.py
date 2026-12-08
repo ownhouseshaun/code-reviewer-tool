@@ -266,6 +266,22 @@ def test_prose_under_a_secret_sounding_key_is_not_a_secret(tmp_path):
     assert not any(f.rule_id.startswith("SECRET-") for f in review.findings)
 
 
+def test_tool_caches_are_never_reviewed(tmp_path):
+    """A developer who runs ruff gets a .ruff_cache folder whose CACHEDIR.TAG holds a fixed 32-character signature.
+    It was reported as a committed secret (BLOCKER) in 0.9.24 testing; caches are tool output, like .pytest_cache."""
+    (tmp_path / "app.py").write_text("def f():\n    return 1\n")
+    for cache in (".ruff_cache", ".pytest_cache", ".mypy_cache"):
+        (tmp_path / cache).mkdir()
+        (tmp_path / cache / "CACHEDIR.TAG").write_text(
+            "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag.\n")
+    review, _ = execute(tmp_path, "t", [])
+    assert not any(f.rule_id.startswith("SECRET-") for f in review.findings), [f.file for f in review.findings]
+    # The same signature outside a cache folder is still reported: nothing is waved through by its value.
+    (tmp_path / "config.txt").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+    review, _ = execute(tmp_path, "t", [])
+    assert any(f.rule_id.startswith("SECRET-") and f.file == "config.txt" for f in review.findings)
+
+
 def test_test_files_in_subfolders_count_as_tests(tmp_path):
     (tmp_path / "svc").mkdir()
     (tmp_path / "svc" / "app.py").write_text("def f():\n    return 1\n")

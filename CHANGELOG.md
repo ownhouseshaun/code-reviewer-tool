@@ -31,6 +31,10 @@
     versioning, dependency updates, DORA measures), security, privacy, AI, quality targets with suggested values, a
     risk register, a checklist for every phase, the open questions and how the Code Reviewer checks the project.
   Briefs saved with 0.9.22 or 0.9.23 still open and give a plan; the questions that no longer exist are ignored.
+- **Tool caches are no longer reviewed.** A `.ruff_cache` folder (made when a developer runs Ruff) holds a fixed
+  32-character signature that was reported as a committed secret (BLOCKER). It is now skipped like `.pytest_cache`
+  and `.mypy_cache`, and listed in the report under the folders left out. The same text anywhere else is still
+  reported.
 
 ## 0.9.23 (2026-12-08)
 - **The Docker build no longer downloads anything from Debian's servers.** On some networks those servers are slow or
