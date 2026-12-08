@@ -18,7 +18,8 @@
   project profile the Code Reviewer uses for every review once code exists. Nothing in it is sent to an AI model.</p>
   <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ progress.total }}" aria-valuenow="{{ progress.done }}"><span style="width:{{ (100 * progress.done / progress.total)|round|int if progress.total else 0 }}%"></span></div>
   <p class="help"><b>{{ progress.done }} of {{ progress.total }}</b> essential questions answered{% if progress.complete %}: every essential question is answered{% endif %}.
-    More questions become essential as the answers show they apply (for example, personal information brings the POPIA questions).</p>
+    Only the questions that apply to this project are shown. Follow-up questions appear after saving when an answer calls for
+    them (for example, using AI brings the AI questions); answers to questions that stop applying are kept, not lost.</p>
   <nav class="secnav">{% for s in sections %}{% set d, t = progress.sections[s.key] %}<span><a href="#s-{{ s.key }}">{{ s.title }}</a>{% if t %} <span class="muted">{{ d }}/{{ t }}</span>{% endif %}</span>{% endfor %}</nav>
 
   <form method="post" action="/projects/{{ project.id }}/brief">
@@ -26,13 +27,14 @@
     {% for s in sections %}
     <fieldset id="s-{{ s.key }}"><legend>{{ s.title }}</legend>
       <p class="help">{{ s.intro }}</p>
-      {% for q in s.questions %}
-      {% set on = applies(q, b, conditions) %}
+      {% for q in s.questions %}{% if applies(q, b, conditions) %}
+      {% set need = need_of(q, b, conditions) %}
       {% set val = b.get(q.key, [] if q.kind == 'multi' else '') %}
       {% set unanswered = not val or (val is string and not val.strip()) %}
-      <div class="q{% if on and q.need == essential and unanswered and brief_meta.updated %} missing{% endif %}" id="q-{{ q.key }}">
-        {% if q.kind in ['text', 'long'] %}<label for="i-{{ q.key }}">{% else %}<label>{% endif %}{{ q.label }}{% if on and q.need == essential %}<span class="need">essential</span>{% elif q.need == 'optional' %}<span class="need rec">optional</span>{% endif %}</label>
-        {% if q.when %}<p class="help"><i>Needed when {{ when[q.when] }}{% if not on %} (not the case from the answers so far){% endif %}.</i></p>{% endif %}
+      <div class="q{% if need == essential and unanswered and brief_meta.updated %} missing{% endif %}" id="q-{{ q.key }}">
+        <input type="hidden" name="_q" value="{{ q.key }}">
+        {% if q.kind in ['text', 'long'] %}<label for="i-{{ q.key }}">{% else %}<label>{% endif %}{{ q.label }}{% if need == essential %}<span class="need">essential</span>{% elif need == 'optional' %}<span class="need rec">optional</span>{% endif %}</label>
+        {% if q.when %}<p class="help"><i>Asked because {{ when[q.when] }}.</i></p>{% endif %}
         {% if q.kind == 'text' %}
         <input id="i-{{ q.key }}" type="text" name="{{ q.key }}" value="{{ val }}" maxlength="300"{% if q.placeholder %} placeholder="{{ q.placeholder }}"{% endif %}>
         {% elif q.kind == 'long' %}
@@ -47,7 +49,7 @@
         {% endif %}
         {% if q.help %}<p class="help">{{ q.help }}</p>{% endif %}
       </div>
-      {% endfor %}
+      {% endif %}{% endfor %}
       <p><button type="submit">Save brief</button></p>
     </fieldset>
     {% endfor %}
@@ -72,9 +74,20 @@
 
 <div class="card" id="plan">
   <h2>Product and development plan</h2>
-  <p class="muted">Drawn up from the brief: the product, users and access, scope, information and privacy duties{% if conditions.ai %}, AI
-  controls{% endif %}, security requirements, quality targets and a phased roadmap from agreeing the brief to running it, with the
+  <p class="muted">Drawn up from the brief: goals and scope, a dated timeline and sprint plan worked out from the feature sizes and
+  the team's hours, the architecture and engineering standards for this kind of software, security{% if conditions.personal %},
+  privacy{% endif %}{% if conditions.ai %}, AI controls{% endif %}, quality targets, risks and a checklist for every phase, with the
   open questions above. It changes every time the brief is saved.</p>
+  {% if tl.must %}
+  <p class="notice {{ 'fail' if tl.late_weeks else 'pass' }}">Planned launch <b>{{ tl.launch.strftime('%Y-%m-%d') }}</b>
+    ({{ tl.must|length }} must-have feature{{ '' if tl.must|length == 1 else 's' }}, about {{ tl.must_days }} developer-days, at about
+    {{ '%.1f'|format(tl.capacity) }} finished developer-days a week).
+    {% if tl.target %}{% if tl.late_weeks %}That is {{ tl.late_weeks }} week{{ '' if tl.late_weeks == 1 else 's' }} after the target
+    {{ tl.target.strftime('%Y-%m-%d') }}: see the advice above for the options.{% else %}Within the target {{ tl.target.strftime('%Y-%m-%d') }}.{% endif %}{% endif %}</p>
+  <table><tr><th>Phase</th><th>Length</th><th>From</th><th>To</th></tr>
+  {% for r in tl.rows %}<tr><td>{{ r.phase }}</td><td>{{ r.weeks }} week{{ '' if r.weeks == 1 else 's' }}</td><td>{{ r.start.strftime('%Y-%m-%d') }}</td><td>{{ r.end.strftime('%Y-%m-%d') }}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="help">List the must-have features (section 3) to get a dated timeline.</p>{% endif %}
   <p><a class="btn" href="/projects/{{ project.id }}/plan">Open the plan</a>
      <a class="btn secondary" href="/projects/{{ project.id }}/plan.md">Download (Markdown)</a></p>
 </div>

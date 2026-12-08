@@ -404,7 +404,7 @@ def _coverage(root: Path, results: list[ScannerResult], excluded: list[str]) -> 
         present |= {d for d in dirnames if d in EXCLUDED_DIRS and d != "review-output"}
         dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
     present = sorted(present)
-    left_out = [f"{d}/ (dependencies or build output, never reviewed)" for d in present]
+    left_out = [f"{d}/ (dependencies, tool caches or build output, never reviewed)" for d in present]
     left_out += [f"{e} (left out by the project's settings)" for e in excluded]
     limits = [c for r in results for c in r.coverage]
     return {"languages": rows, "left_out": left_out, "limits": limits}

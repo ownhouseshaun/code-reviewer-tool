@@ -13,7 +13,7 @@ from ..models import ScannerResult, Status
 # Folders never worth scanning: dependencies, build output, VCS data.
 EXCLUDED_DIRS = {
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build",
-    ".mypy_cache", ".pytest_cache", ".tox", "site-packages", "vendor", ".next",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "site-packages", "vendor", ".next",
     "review-output",
 }
 

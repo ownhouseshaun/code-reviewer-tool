@@ -82,7 +82,7 @@ nothing at MEDIUM or above), each with an answer key.
 - [!] 1.A.9 Installed app allowed to run on TForge PCs. *Waits for:* IT decision on code signing or allow-listing (SentinelOne)
 - [ ] 1.A.10 Move the repository to Bitbucket. *Done when:* CI, Docker build and self-review run there
 - [ ] 1.A.11 Docker health check. *Done when:* `docker ps` shows the web app healthy and the Trivy note is gone
-- [x] 1.A.12 New or existing asked when a project is added; new projects start with a project brief (product, users and access, scope, POPIA, AI screening, services, hosting, quality, sector, operations) that gives advice on what is missing, a product and development plan, and the profile filled in; the Stage setting is removed from the profile (0.9.22)
+- [x] 1.A.12 New or existing asked when a project is added; new projects start with a project brief (product, users and access, scope, POPIA, AI screening, services, hosting, quality, sector, operations) that gives advice on what is missing, a product and development plan, and the profile filled in; the Stage setting is removed from the profile (0.9.22); rebuilt around development projects with a dated timeline, sprint plan, engineering standards and risk register, and only the questions that apply shown (0.9.24)
 
 ### 1.B Accuracy and trust
 - [x] 1.B.1 Same code gives the same counts (analysis time limits are coverage notes) (0.9.0)

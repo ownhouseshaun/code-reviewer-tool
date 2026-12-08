@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.9.24 (2026-12-08)
+- **The project brief is now about the software being built and how it will be delivered (1.A.12).** It asked too
+  many compliance questions that did not apply and said nothing about the timeline. The brief now follows how
+  software teams start a project (the Inception Deck, product requirements and design docs, MoSCoW with T-shirt
+  sizes, capacity planning, DORA and the Twelve-Factor App), with the security, privacy and AI questions asked only
+  where they apply:
+  - new questions: the kind of software (web app, mobile app, API, internal tool, platform, AI agent, data, desktop,
+    library, website), how it is done today, why build rather than buy, the main user journeys (each becomes an
+    end-to-end test), should-have features, feature sizes (S, M, L, XL), each person's role and hours a week, start
+    and target dates, how fixed the date is, what gives first, dependencies and risks, where data is kept, and how it
+    will be built (sprints or flow, code review, branching, tests, releases);
+  - only the questions that apply are shown, and follow-ups appear after saving: POPIA questions only with
+    information about people (company confidential information is a separate option and is not personal), the EU AI
+    Act high-risk and prohibited lists only when the AI decides about or analyses people. Answers to questions that
+    stop applying are kept, not wiped;
+  - "Types of user and what each can do" replaces "Roles", with examples, and is asked only when people sign in;
+  - a **dated timeline**: phases (agree the brief, design, foundation, build, harden, 20% contingency, launch, settle
+    in) worked out from the feature sizes and the team's building hours at a 0.7 focus factor, with a sprint-by-sprint
+    plan. AI coding assistants are noted but not counted as people. It is checked against the target date; when the
+    must-haves do not fit, the advice says by how many weeks and what would make them fit (move about N
+    developer-days of features, add about N hours a week, or move the date), following the trade-off chosen;
+  - new advice: must-haves above 60% of the listed work, one developer (bus factor), no hours given, a fixed date
+    where the date is what gives, a start after the target, manual testing only, reviewing only large changes,
+    GitFlow with continuous releases, confidential information with AI;
+  - the plan now has 16 sections: summary, problem and goals, users and journeys with the access matrix, scope with
+    sizes, timeline and sprint plan, team and ways of working (Definition of Ready and Done), architecture for the
+    kind of software (for example OWASP MASVS and app-store review for mobile, OpenAPI contract-first for APIs, an
+    evaluation set for AI agents), engineering standards for the languages chosen (CI stages, test pyramid, semantic
+    versioning, dependency updates, DORA measures), security, privacy, AI, quality targets with suggested values, a
+    risk register, a checklist for every phase, the open questions and how the Code Reviewer checks the project.
+  Briefs saved with 0.9.22 or 0.9.23 still open and give a plan; the questions that no longer exist are ignored.
+- **Tool caches are no longer reviewed.** A `.ruff_cache` folder (made when a developer runs Ruff) holds a fixed
+  32-character signature that was reported as a committed secret (BLOCKER). It is now skipped like `.pytest_cache`
+  and `.mypy_cache`, and listed in the report under the folders left out. The same text anywhere else is still
+  reported.
+
 ## 0.9.23 (2026-12-08)
 - **The Docker build no longer downloads anything from Debian's servers.** On some networks those servers are slow or
   unreachable, and the build sat at the git install step for over an hour. git now comes from Debian's official

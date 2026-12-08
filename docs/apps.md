@@ -49,16 +49,37 @@ Every project is added with a name and one question: **is this a new or an exist
 - **Existing project** (the code is already written): the project page opens on "Review the code". Its profile is an
   existing project's: strict by default, and open problems can be recorded as known issues with owners and due dates.
 - **New project** (nothing is built yet): the project page opens on the **project brief** instead of a code upload.
-  The brief asks what the product is and for whom, the problem and measurable goals, users, roles and sign-in, the
-  first release's features, the information it holds (POPIA), AI use (EU AI Act screening), outside services,
-  hosting, quality targets, sector rules and who runs it after launch. Save as often as you like. From the answers,
-  by fixed rules and without AI, the page shows:
-  - **What is missing or needs attention**: unanswered questions that apply to this project, contradictions
-    ("internal" but used by customers), answers too thin to plan from (goals without a number), and decisions the law
-    or the risk calls for before design (special information, transfers abroad, prohibited or high-risk AI use).
-  - **A product and development plan** to open or download (Markdown): the product, access-control matrix, scope,
-    privacy duties, AI controls, security requirements, quality targets, a roadmap from agreeing the brief to running
-    it, and the open questions.
+  The brief is about the software to be built and how it will be delivered:
+  1. what you are building (the kind of software, the problem, how it is done today, measurable goals, what it will
+     not do, why build rather than buy, the business owner);
+  2. users and what they do (who uses it, the main journeys from start to finish, sign-in, the types of user and
+     what each can do);
+  3. features and priorities (must-have, should-have and later, each with an optional size: S, M, L or XL);
+  4. team, timeline and budget (each person's role and hours a week, the start and target dates, how fixed the date
+     is, what gives first, dependencies and risks);
+  5. technology and hosting; 6. how it will be built (sprints or flow, code review, branching, tests, releases);
+  7. the information it holds; 8. AI; 9. outside services; 10. quality targets; 11. sector rules; 12. running it
+     after launch.
+
+  Only the questions that apply are shown. Follow-ups appear after saving when an answer calls for them: personal
+  information brings the POPIA questions, AI brings the AI questions, and the EU AI Act's high-risk and prohibited
+  uses are asked only when the AI decides about or analyses people. Answers to questions that stop applying are kept.
+  Save as often as you like. From the answers, by fixed rules and without AI, the page shows:
+  - **What is missing or needs attention**: unanswered questions that apply, contradictions ("internal" but used by
+    customers; a fixed date where the date is what gives), answers too thin to plan from (goals without a number),
+    whether the must-haves fit the target date and what to change if not, ways of working that slow delivery
+    (manual testing only, reviewing only large changes), and decisions the law or the risk calls for before design.
+  - **A dated timeline** on the page, and **a product and development plan** to open or download (Markdown): summary,
+    problem and goals, users and journeys with the access matrix, scope with sizes, a phase-by-phase timeline with
+    dates and a sprint plan, team and ways of working (Definition of Ready and Done), the architecture and what
+    matters for this kind of software, engineering standards for the languages chosen, security, privacy and AI
+    controls, quality targets, a risk register, a checklist for every phase and the open questions.
+
+    The timeline is worked out from the must-have features' sizes (S about 3 developer-days, M 5, L 12, XL 25;
+    unsized counts as M) and the building hours of the team at a focus factor of 0.7, with phases for agreeing the
+    brief, design, foundation, building, hardening, 20% contingency, launch and settling in. AI coding assistants in
+    the team are noted but not counted as people. The dates are calendar weeks: leave and public holidays are not
+    subtracted. Replace the estimate with the team's measured pace after three to five sprints.
   - **The project profile, filled in from the brief**: owner, description, who can reach it, users, the information
     it holds, regions, AI providers and models, outside services. On a new project these come only from the brief, so
     the two can never disagree; routes, folders to skip and notes are still set on the profile.
