@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import shutil
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -1236,3 +1238,75 @@ def test_platform_builds_of_one_library_are_one_licence_finding(monkeypatch, tmp
         "@img/sharp-win32-x64 uses a weak copyleft licence (Apache-2.0 AND LGPL-3.0-or-later)",
         "gpl-thing uses a restrictive licence (GPL-3.0-only)",
         "some-linux-tool uses a weak copyleft licence (LGPL-2.1-only)"]
+
+
+# --- 0.9.22: a .git folder that comes with the code can't make git run a program ----------------------------------
+
+def _git_repo(path, *extra_config):
+    path.mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-C", str(path), *a], check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (path / "a.txt").write_text("one\n")
+    git("add", "-A")
+    git("commit", "-qm", "one")
+    (path / "a.txt").write_text("two\n")
+    (path / ".gitattributes").write_text("* diff=evil\n")
+    git("add", "-A")
+    git("commit", "-qm", "two")
+    for key, value in extra_config:
+        git("config", key, value)
+    return path
+
+
+def test_git_settings_from_the_reviewed_code_are_overridden(tmp_path, monkeypatch):
+    from code_reviewer.scanners import base, secrets as sec
+    monkeypatch.setenv("GIT_DIR", "/elsewhere")
+    env = base.safe_git_env(tmp_path)
+    keys = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(int(env["GIT_CONFIG_COUNT"]))}
+    assert keys["core.fsmonitor"] == "false" and keys["log.showSignature"] == "false"
+    assert keys["safe.directory"] == tmp_path.resolve().as_posix() and "GIT_DIR" not in env
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1" and env["GIT_NO_REPLACE_OBJECTS"] == "1"
+    calls = []
+
+    def fake_run(cmd, cwd, timeout=900, env=None):
+        calls.append((cmd, env))
+        Path(cmd[cmd.index("--report-path") + 1]).write_text("[]")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(sec, "run", fake_run)
+    monkeypatch.setattr(sec, "tool_cmd", lambda name: [name])
+    (tmp_path / ".git").mkdir()
+    sec.SecretsScanner()._gitleaks(tmp_path)
+    git_cmd, git_env = calls[0]
+    opts = git_cmd[git_cmd.index("--log-opts") + 1]
+    assert {"--no-textconv", "--no-ext-diff", "--no-show-signature", "--all"} <= set(opts.split())
+    assert git_env["GIT_CONFIG_NOSYSTEM"] == "1" and all(e is not None for _, e in calls)
+
+
+def test_history_that_points_at_another_folder_is_not_read(tmp_path):
+    from code_reviewer.scanners.base import git_history_here
+    assert git_history_here(tmp_path) == "no .git folder"
+    (tmp_path / ".git").write_text("gitdir: /somewhere/else/.git\n")
+    assert "link to another folder" in git_history_here(tmp_path)
+    (tmp_path / ".git").unlink()
+    (tmp_path / ".git" / "objects" / "info").mkdir(parents=True)
+    assert git_history_here(tmp_path) == ""
+    (tmp_path / ".git" / "objects" / "info" / "alternates").write_text("/somewhere/else/objects\n")
+    assert "alternates" in git_history_here(tmp_path)
+
+
+@pytest.mark.skipif(not shutil.which("git") or not shutil.which("gitleaks"), reason="needs git and gitleaks")
+def test_uploaded_git_folder_cannot_run_a_command(tmp_path):
+    """Before 0.9.22, a zip holding a .git folder with a 'textconv' diff filter made the server run that command
+    when the secrets scan read the history."""
+    from code_reviewer.engine import _commit
+    from code_reviewer.scanners.secrets import SecretsScanner
+    marker = tmp_path / "RAN"
+    repo = _git_repo(tmp_path / "upload", ("diff.evil.textconv", f"sh -c 'touch {marker}; cat \"$1\"' -"),
+                     ("core.fsmonitor", f"sh -c 'touch {marker}'"), ("log.showSignature", "true"),
+                     ("gpg.program", f"sh -c 'touch {marker}'"))
+    result = SecretsScanner().scan(repo)
+    assert result.status == Status.RAN and "full git history" in result.detail
+    assert len(_commit(repo)) >= 7
+    assert not marker.exists()

@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 
 from ..models import Finding, ScannerResult, Severity, Status
-from .base import EXCLUDED_DIRS, Scanner, find_tool, rel, run, tool_cmd
+from .base import (EXCLUDED_DIRS, SAFE_LOG_OPTS, Scanner, find_tool, git_history_here, rel, run,
+                   safe_git_env, tool_cmd)
 
 WHY = (
     "Anyone who can read the repository, or any old copy of it, can use this credential. "
@@ -76,8 +77,11 @@ class SecretsScanner(Scanner):
     def _gitleaks(self, root: Path) -> ScannerResult:
         findings: list[Finding] = []
         suppressed: list[str] = []
-        has_git = (root / ".git").exists()
-        modes = [["git", str(root)]] if has_git else []
+        no_history = git_history_here(root)
+        has_git = not no_history
+        # History is read with every way of making git run a program switched off (see safe_git_env).
+        modes = [["git", str(root), "--log-opts", f"{SAFE_LOG_OPTS} --full-history --all --diff-filter=tuxdb"]] \
+            if has_git else []
         modes.append(["dir", str(root)])
         seen: set[tuple] = set()
         for mode in modes:
@@ -85,10 +89,15 @@ class SecretsScanner(Scanner):
                 out = tmp.name
             cmd = [*tool_cmd("gitleaks"), *mode, "--report-format", "json", "--report-path", out,
                    "--redact", "--no-banner", "--exit-code", "0"]
-            proc = run(cmd, root)
-            if proc.returncode not in (0, 1):
-                raise RuntimeError(proc.stderr.strip()[:300])
-            for item in json.loads(Path(out).read_text() or "[]"):
+            proc = run(cmd, root, env=safe_git_env(root))
+            report = Path(out)
+            if proc.returncode not in (0, 1) or not report.exists():
+                report.unlink(missing_ok=True)
+                msg = re.sub(r"\x1b\[[0-9;]*m", "", proc.stderr or proc.stdout or "").strip()
+                raise RuntimeError(f"gitleaks {mode[0]} could not run: {msg[-300:] or f'exit code {proc.returncode}'}")
+            items = json.loads(report.read_text() or "[]")
+            report.unlink(missing_ok=True)
+            for item in items:
                 key = (item.get("RuleID"), item.get("File"), item.get("StartLine"))
                 # Folders the review never reads (node_modules, .venv, __pycache__ ...) are skipped here too, as
                 # detect-secrets skips them: compiled caches repeat the source, and installed libraries are not the
@@ -117,7 +126,8 @@ class SecretsScanner(Scanner):
                     why=WHY, fix=FIX,
                     category="secrets",
                 ))
-        detail = "scanned current files and full git history" if has_git else "scanned current files (no .git folder)"
+        detail = "scanned current files and full git history" if has_git else \
+            f"scanned current files; git history not scanned ({no_history})"
         if suppressed:
             detail += f"; {len(suppressed)} likely false alarm(s) set aside: {'; '.join(suppressed)}"
         return ScannerResult(self.name, self.covers, Status.RAN, detail, findings)

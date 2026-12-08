@@ -1,0 +1,48 @@
+  {% if error %}<p class="notice fail">{{ error }}</p>{% endif %}
+  <form method="post" action="/projects/{{ project.id }}/review" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="tabs">
+      <label><input type="radio" name="source" value="zip" checked> Zip file</label>
+      {% if mode == 'desktop' %}<label><input type="radio" name="source" value="folder"> Folder on this PC</label>{% endif %}
+      <label><input type="radio" name="source" value="git"> Repository link</label>
+    </div>
+    <div class="grid">
+      <div><label for="z">Zip file</label><input id="z" type="file" name="upload" accept=".zip">
+        <p class="muted">In Bitbucket or GitHub: Download repository / Download ZIP.</p></div>
+      {% if mode == 'desktop' %}<div><label for="f">Folder</label><input id="f" type="text" name="folder" placeholder="C:\Projects\atlas"></div>{% endif %}
+      <div><label for="g">Repository link (https)</label><input id="g" type="url" name="repo_url" placeholder="https://bitbucket.org/team/repo">
+        <input type="text" name="repo_ref" placeholder="branch (optional)" style="margin-top:6px">
+        <p class="muted">Allowed: {{ git_hosts|join(', ') }}.</p>
+        <div style="margin-top:10px"><label for="tk" style="display:inline">Access token for a private repository
+          <span class="muted">(optional)</span></label>{% include "_token_help.html" %}</div>
+        {% if token_safe %}
+        <input id="tk" type="password" name="access_token" autocomplete="new-password" spellcheck="false"
+               placeholder="read-only token (leave empty for public repositories)">
+        <p class="help">Kept in memory only for {{ hold_minutes }} minutes so you can run the review again, then deleted.
+          Never saved, logged or shown again.
+          {% for h, st in tokens.items() %}{% if st in ['saved', 'set'] %}<br>{{ 'GitHub' if h == 'github.com' else 'Bitbucket' }}: a
+          {{ 'saved' if st == 'saved' else 'server' }} token is used when this field is empty.{% elif st == 'placeholder' %}<br><b style="color:var(--warn)">{{ h }}: the server has an example value, not a real token.</b>{% endif %}{% endfor %}</p>
+        {% else %}
+        <input id="tk" type="password" disabled placeholder="switched off on this connection">
+        <p class="help" style="color:var(--warn)">Tokens can only be entered over HTTPS or on the server itself (localhost),
+          so nobody on the network can read them. Ask the administrator to serve the app over HTTPS.</p>
+        {% endif %}
+      </div>
+    </div>
+    <label class="inline"><input type="checkbox" name="use_ai" value="1" disabled>
+      Include the AI review <span class="muted">(locked until Stage 2: nothing is sent to an AI model until masking of
+      TForge code is built and proven)</span></label>
+    <p><button type="submit">Start review</button> <span class="muted">The code is only read, never run. It is kept
+      encrypted for {{ hold_minutes }} minutes so you can run the review again, then deleted automatically.</span></p>
+  </form>
+  {% if kept %}
+  <h3 style="margin-top:18px">Code kept for running again</h3>
+  {% for k in kept %}
+  <div class="kept"><span>{{ k.label }} <span class="muted">· deleted automatically at {{ k.expires_local }}{% if k.has_token %} · token kept in memory{% endif %}</span></span>
+    <form method="post" action="/held/{{ k.id }}/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if a.ai_review == 'y' %}<label class="inline"><input type="checkbox" name="use_ai" value="1" checked> AI review</label>{% endif %}
+      <button type="submit">Run the review again</button></form>
+    <form method="post" action="/held/{{ k.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">Delete it now</button></form></div>
+  {% endfor %}
+  {% endif %}

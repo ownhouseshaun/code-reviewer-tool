@@ -226,8 +226,9 @@ def _yn(v: str) -> str:
 
 
 def _ylist(v: str) -> str:
-    items = _as_list(v)
-    return "[" + ", ".join(items) + "]"
+    """A comma list as a YAML list. Entries are quoted where YAML needs it, so a name with ':' or ']' in it can
+    never break the profile file."""
+    return yaml.safe_dump(_as_list(v), default_flow_style=True, width=10**6).strip()
 
 
 def render(answers: dict[str, str]) -> str:

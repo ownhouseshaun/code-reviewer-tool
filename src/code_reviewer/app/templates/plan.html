@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Plan: {{ project.name }} · Code Reviewer{% endblock %}
+{% block body %}
+<p><a href="/projects/{{ project.id }}">&larr; Back to {{ project.name }}</a> ·
+   <a href="/projects/{{ project.id }}/plan.md">Download (Markdown)</a></p>
+<div class="card plan">
+{% for kind, content in blocks %}
+  {% if kind == 'h1' %}<h1>{{ content }}</h1>
+  {% elif kind == 'h2' %}<h2>{{ content }}</h2>
+  {% elif kind == 'h3' %}<h3>{{ content }}</h3>
+  {% elif kind == 'p' %}<p>{{ content }}</p>
+  {% elif kind == 'alert' %}<p class="alert"><strong>{{ content }}</strong></p>
+  {% elif kind == 'ul' %}<ul>{% for x in content %}<li>{{ x }}</li>{% endfor %}</ul>
+  {% elif kind == 'check' %}<ul class="check">{% for x in content %}<li>&#9744; {{ x }}</li>{% endfor %}</ul>
+  {% elif kind == 'dl' %}<ul>{% for k, v in content %}<li><strong>{{ k }}:</strong> {{ v }}</li>{% endfor %}</ul>
+  {% elif kind == 'table' %}<table><tr>{% for c in content[0] %}<th>{{ c }}</th>{% endfor %}</tr>
+    {% for r in content[1:] %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table>
+  {% endif %}
+{% endfor %}
+</div>
+{% endblock %}

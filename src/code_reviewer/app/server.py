@@ -22,7 +22,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from .. import __version__, profile as profile_mod, timefmt
+from .. import __version__, brief as brief_mod, profile as profile_mod, timefmt
 from . import intake
 from .held import HOLD_SECONDS, Held, code_name
 from .jobs import Job, Worker, validate_profile_text
@@ -44,12 +44,36 @@ SECURITY_HEADERS = {
 }
 
 
-def default_profile_text(name: str) -> str:
+KINDS = {"existing": "Existing project", "new": "New project"}
+
+
+def default_profile_text(name: str, stage: str = "existing") -> str:
     return profile_mod.render({
-        "name": name, "owner": "", "description": "", "stage": "existing", "exposure": "internal",
+        "name": name, "owner": "", "description": "", "stage": stage, "exposure": "internal",
         "users": "staff", "personal": "y", "special": "n", "children": "n", "financial": "n", "cards": "n",
         "regions": "ZA", "uses_ai": "y", "providers": "", "models": "",
         "ai_review": "n", "services": ""})  # approved lists are the owner's decision, never assumed
+
+
+PROFILE_LABELS = {
+    "owner": "Owner", "description": "What it does", "stage": "Stage", "exposure": "Who can reach it",
+    "users": "Who uses it", "personal": "Personal information", "special": "Special personal information",
+    "children": "Children's information", "financial": "Financial information", "cards": "Card payments",
+    "regions": "Where its users are", "uses_ai": "Uses AI", "providers": "Approved AI providers",
+    "models": "Approved AI models", "services": "Approved outside services", "gate": "Strictness",
+}
+
+
+def _norm(v) -> str:
+    return ", ".join(x.strip() for x in str(v or "").split(",") if x.strip()).lower()
+
+
+def _force_stage(text: str, stage: str) -> str:
+    """Set the profile file's stage line to the project's kind (or add it)."""
+    import re
+    if re.search(r"(?m)^stage:", text):
+        return re.sub(r"(?m)^stage:.*$", f"stage: {stage}", text)
+    return text.rstrip("\n") + f"\nstage: {stage}\n"
 
 
 def verdict_of(outcome: dict | None) -> dict:
@@ -178,21 +202,34 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         return {"ok": True, "version": __version__}
 
     # --- projects ---------------------------------------------------------------------------------------
+    def home_page(request: Request, error: str = "", name: str = "", status_code: int = 200):
+        projects = store.projects()
+        return page("home.html", request, projects=projects, runs=store.runs(limit=10), kinds=KINDS,
+                    names={p["id"]: p["name"] for p in projects}, deleted=request.query_params.get("deleted", ""),
+                    error=error, typed_name=name, status_code=status_code)
+
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
-        projects = store.projects()
-        return page("home.html", request, projects=projects, runs=store.runs(limit=10),
-                    names={p["id"]: p["name"] for p in projects}, deleted=request.query_params.get("deleted", ""))
+        return home_page(request)
 
     @app.post("/projects")
-    def create_project(request: Request, name: str = Form(...), csrf: str = Form(...)):
+    def create_project(request: Request, name: str = Form(...), csrf: str = Form(...), kind: str = Form("")):
         user = need_csrf(request, csrf)
         name = name.strip()[:80]
         if not name:
-            raise HTTPException(400, "A project needs a name.")
-        pid = store.create_project(name, default_profile_text(name), user["u"])
-        audit.log(user["u"], "project-created", pid, ip(request))
+            return home_page(request, "A project needs a name.", status_code=400)
+        if kind not in KINDS:   # asked every time: the two kinds of project start on different pages
+            return home_page(request, "Choose whether this is a new or an existing project.", name, status_code=400)
+        pid = store.create_project(name, default_profile_text(name, kind), user["u"], kind=kind)
+        audit.log(user["u"], "project-created", f"{pid} ({kind})", ip(request))
         return RedirectResponse(f"/projects/{pid}?new=1", status_code=303)
+
+    def answers_of(text: str) -> dict:
+        from .jobs import profile_from_text
+        try:
+            return profile_mod.to_answers(profile_from_text(text))
+        except Exception:
+            return profile_mod.to_answers(profile_mod.Profile())
 
     @app.get("/projects/{pid}", response_class=HTMLResponse)
     def project(request: Request, pid: str, new: int = 0, saved: int = 0):
@@ -204,17 +241,72 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
 
     def project_page(request: Request, proj: dict, text: str, new: int = 0, saved: int = 0, error: str = "",
                      status_code: int = 200):
-        from .jobs import profile_from_text
-        problems = validate_profile_text(text)
+        q = request.query_params
+        ctx = dict(project=proj, profile_text=text, runs=store.runs(proj["id"]), problems=validate_profile_text(text),
+                   new=new, saved=saved, a=answers_of(text), git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
+                   names={proj["id"]: proj["name"]}, tokens=git_tokens.status(), token_safe=token_safe(request),
+                   kept=held.for_project(proj["id"]), hold_minutes=HOLD_SECONDS // 60, error=error,
+                   status_code=status_code, locked=(), labels=PROFILE_LABELS,
+                   from_brief=[k for k in q.get("from_brief", "").split(",") if k in brief_mod.PROFILE_KEYS])
+        if proj.get("kind") != "new":
+            return page("project.html", request, **ctx)
+        b = store.brief(proj["id"])
+        ctx.update(b=b, sections=brief_mod.SECTIONS, progress=brief_mod.progress(b), advice=brief_mod.advice(b),
+                   levels=brief_mod.LEVELS, applies=brief_mod.applies, conditions=brief_mod._conditions(b),
+                   brief_meta=store.brief_meta(proj["id"]), brief_saved=q.get("brief_saved") == "1",
+                   locked=brief_mod.PROFILE_KEYS, essential=brief_mod.ESSENTIAL, when=brief_mod.WHEN)
+        return page("new_project.html", request, **ctx)
+
+    def stage_for(proj: dict, text_or_answers) -> str:
+        """The stage follows the kind chosen when the project was created. Projects made before that question
+        existed keep the stage their profile already has."""
+        if proj.get("kind") in KINDS:
+            return proj["kind"]
+        cur = text_or_answers if isinstance(text_or_answers, dict) else answers_of(text_or_answers)
+        return cur.get("stage", "existing")
+
+    @app.post("/projects/{pid}/brief")
+    async def save_brief(request: Request, pid: str):
+        form = await request.form()
+        user = need_csrf(request, form.get("csrf"))
         try:
-            answers = profile_mod.to_answers(profile_from_text(text))
-        except Exception:
-            answers = profile_mod.to_answers(profile_mod.Profile())
-        return page("project.html", request, project=proj, profile_text=text, runs=store.runs(proj["id"]),
-                    problems=problems, new=new, saved=saved, a=answers, git_hosts=sorted(intake.ALLOWED_GIT_HOSTS),
-                    names={proj["id"]: proj["name"]}, tokens=git_tokens.status(), token_safe=token_safe(request),
-                    kept=held.for_project(proj["id"]), hold_minutes=HOLD_SECONDS // 60, error=error,
-                    status_code=status_code)
+            proj = store.project(pid)
+        except KeyError:
+            raise HTTPException(404, "No such project.")
+        if proj.get("kind") != "new":
+            raise HTTPException(400, "Only new projects have a project brief.")
+        b = brief_mod.from_form(form)
+        store.save_brief(pid, b, user["u"])
+        current = answers_of(store.profile_text(pid))
+        current["name"] = proj["name"]
+        store.save_profile(pid, profile_mod.render(brief_mod.profile_answers(b, current)))
+        p = brief_mod.progress(b)
+        audit.log(user["u"], "brief-saved", f"{pid} ({p['done']}/{p['total']} essential answered)", ip(request))
+        return RedirectResponse(f"/projects/{pid}?brief_saved=1#advice", status_code=303)
+
+    @app.get("/projects/{pid}/plan", response_class=HTMLResponse)
+    def plan_page(request: Request, pid: str):
+        proj, b = brief_of(pid)
+        return page("plan.html", request, project=proj,
+                    blocks=brief_mod.plan(b, proj["name"], timefmt.now().strftime("%Y-%m-%d")))
+
+    @app.get("/projects/{pid}/plan.md")
+    def plan_markdown(request: Request, pid: str):
+        proj, b = brief_of(pid)
+        md = brief_mod.to_markdown(brief_mod.plan(b, proj["name"], timefmt.now().strftime("%Y-%m-%d")))
+        user = current(request)
+        audit.log(user["u"] if user else "?", "plan-downloaded", pid, ip(request))
+        return Response(md, media_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{pid}-plan.md"'})
+
+    def brief_of(pid: str) -> tuple[dict, dict]:
+        try:
+            proj = store.project(pid)
+        except KeyError:
+            raise HTTPException(404, "No such project.")
+        if proj.get("kind") != "new":
+            raise HTTPException(404, "Only new projects have a product and development plan.")
+        return proj, store.brief(pid)
 
     @app.post("/projects/{pid}/profile")
     def save_profile(request: Request, pid: str, profile_text: str = Form(...), csrf: str = Form(...)):
@@ -223,9 +315,22 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         problems = validate_profile_text(profile_text)
         if any("not valid YAML" in p or "must be a set" in p for p in problems):
             return project_page(request, store.project(pid), profile_text)
-        store.save_profile(pid, profile_text.replace("\r\n", "\n"))
+        text = profile_text.replace("\r\n", "\n")
+        proj = store.project(pid)
+        replaced: list[str] = []
+        if proj.get("kind") == "new":
+            # On a new project the brief owns these settings: re-apply it, and say which edits it replaced.
+            mine = answers_of(text)
+            merged = brief_mod.profile_answers(store.brief(pid), mine)
+            replaced = [k for k in brief_mod.PROFILE_KEYS if _norm(mine.get(k)) != _norm(merged.get(k))]
+            if replaced:
+                text = profile_mod.render(merged)
+        elif proj.get("kind") == "existing":
+            text = _force_stage(text, "existing")
+        store.save_profile(pid, text)
         audit.log(user["u"], "profile-saved", pid, ip(request))
-        return RedirectResponse(f"/projects/{pid}", status_code=303)
+        return RedirectResponse(f"/projects/{pid}?saved=1" + (f"&from_brief={','.join(replaced)}#profile"
+                                                              if replaced else ""), status_code=303)
 
     @app.post("/projects/{pid}/profile-form")
     async def save_profile_form(request: Request, pid: str):
@@ -234,9 +339,10 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
         proj = store.project(pid)
         f = lambda k, d="": str(form.get(k, d)).strip()[:500]  # noqa: E731
         yn = lambda k: "y" if form.get(k) else "n"  # noqa: E731
+        current = answers_of(store.profile_text(pid))
         answers = {
             "name": proj["name"], "owner": f("owner"), "description": f("description"),
-            "stage": f("stage", "existing") if f("stage") in ("new", "existing") else "existing",
+            "stage": stage_for(proj, current),
             "exposure": f("exposure", "internal") if f("exposure") in ("internal", "public") else "public",
             "users": ", ".join(u for u in ("staff", "customers", "public", "children") if form.get(f"users_{u}")) or "staff",
             "personal": yn("personal"), "special": yn("special"), "children": yn("children"),
@@ -245,6 +351,9 @@ def create_app(mode: str, data_dir: Path, launch_token: str | None = None, secur
             "services": f("services"), "routes": f("routes"), "staff_routes": f("staff_routes"), "notes": f("notes"),
             "gate": f("gate", "strict"), "test_code": f("test_code", "relaxed"), "skip": f("skip"),
         }
+        if proj.get("kind") == "new":   # these come from the brief and are not on this page's form
+            answers = brief_mod.profile_answers(store.brief(pid), {**answers, **{
+                k: current[k] for k in brief_mod.PROFILE_KEYS if k in current}})
         store.save_profile(pid, profile_mod.render(answers))
         audit.log(user["u"], "profile-saved", pid, ip(request))
         return RedirectResponse(f"/projects/{pid}?saved=1", status_code=303)

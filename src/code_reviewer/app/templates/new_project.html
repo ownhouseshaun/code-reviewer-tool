@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} · Code Reviewer{% endblock %}
+{% block body %}
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  <h1>{{ project.name }} <span class="pill warn" style="vertical-align:middle">New project · planning</span></h1>
+  {% if can_delete %}<a class="btn danger" href="/projects/{{ project.id }}/delete">Delete project</a>{% endif %}
+</div>
+<p class="muted">Created {{ project.created|local }}{% if project.created_by and mode == 'web' %} by {{ project.created_by }}{% endif %}{% if brief_meta.updated %} · brief last saved {{ brief_meta.updated|local }}{% if brief_meta.updated_by and mode == 'web' %} by {{ brief_meta.updated_by }}{% endif %}{% endif %}</p>
+{% if new %}<p class="notice warn">New project. Nothing is built yet, so start with the project brief: describe what you plan
+  to build, for whom and what it must get right. Save as often as you like; you do not need to answer everything at once.</p>{% endif %}
+{% if brief_saved %}<p class="notice pass">Brief saved. The advice, the plan and the project profile have been updated from it.</p>{% endif %}
+{% if saved and not from_brief %}<p class="notice pass">Profile saved.</p>{% endif %}
+
+<div class="card">
+  <h2>Project brief</h2>
+  <p class="muted">What the project is, who it is for and what it must get right, before any code is written. It is used three
+  ways: to point out what is missing or needs a decision, to draw up the product and development plan, and to fill in the
+  project profile the Code Reviewer uses for every review once code exists. Nothing in it is sent to an AI model.</p>
+  <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ progress.total }}" aria-valuenow="{{ progress.done }}"><span style="width:{{ (100 * progress.done / progress.total)|round|int if progress.total else 0 }}%"></span></div>
+  <p class="help"><b>{{ progress.done }} of {{ progress.total }}</b> essential questions answered{% if progress.complete %}: every essential question is answered{% endif %}.
+    More questions become essential as the answers show they apply (for example, personal information brings the POPIA questions).</p>
+  <nav class="secnav">{% for s in sections %}{% set d, t = progress.sections[s.key] %}<span><a href="#s-{{ s.key }}">{{ s.title }}</a>{% if t %} <span class="muted">{{ d }}/{{ t }}</span>{% endif %}</span>{% endfor %}</nav>
+
+  <form method="post" action="/projects/{{ project.id }}/brief">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for s in sections %}
+    <fieldset id="s-{{ s.key }}"><legend>{{ s.title }}</legend>
+      <p class="help">{{ s.intro }}</p>
+      {% for q in s.questions %}
+      {% set on = applies(q, b, conditions) %}
+      {% set val = b.get(q.key, [] if q.kind == 'multi' else '') %}
+      {% set unanswered = not val or (val is string and not val.strip()) %}
+      <div class="q{% if on and q.need == essential and unanswered and brief_meta.updated %} missing{% endif %}" id="q-{{ q.key }}">
+        {% if q.kind in ['text', 'long'] %}<label for="i-{{ q.key }}">{% else %}<label>{% endif %}{{ q.label }}{% if on and q.need == essential %}<span class="need">essential</span>{% elif q.need == 'optional' %}<span class="need rec">optional</span>{% endif %}</label>
+        {% if q.when %}<p class="help"><i>Needed when {{ when[q.when] }}{% if not on %} (not the case from the answers so far){% endif %}.</i></p>{% endif %}
+        {% if q.kind == 'text' %}
+        <input id="i-{{ q.key }}" type="text" name="{{ q.key }}" value="{{ val }}" maxlength="300"{% if q.placeholder %} placeholder="{{ q.placeholder }}"{% endif %}>
+        {% elif q.kind == 'long' %}
+        <textarea class="brief" id="i-{{ q.key }}" name="{{ q.key }}" maxlength="4000"{% if q.placeholder %} placeholder="{{ q.placeholder }}"{% endif %}>{{ val }}</textarea>
+        {% elif q.kind == 'choice' %}
+        <div class="opts">{% for v, lbl in q.options %}<label class="inline"><input type="radio" name="{{ q.key }}" value="{{ v }}" {% if val == v %}checked{% endif %}> {{ lbl }}</label>{% endfor %}</div>
+        {% elif q.kind == 'multi' %}
+        <div class="opts">{% for v, lbl in q.options %}<label class="inline"><input type="checkbox" name="{{ q.key }}" value="{{ v }}" {% if v in val %}checked{% endif %}> {{ lbl }}</label>{% endfor %}</div>
+        {% elif q.kind == 'yesno' %}
+        <div class="opts"><label class="inline"><input type="radio" name="{{ q.key }}" value="yes" {% if val == 'yes' %}checked{% endif %}> Yes</label>
+          <label class="inline"><input type="radio" name="{{ q.key }}" value="no" {% if val == 'no' %}checked{% endif %}> No</label></div>
+        {% endif %}
+        {% if q.help %}<p class="help">{{ q.help }}</p>{% endif %}
+      </div>
+      {% endfor %}
+      <p><button type="submit">Save brief</button></p>
+    </fieldset>
+    {% endfor %}
+  </form>
+</div>
+
+<div class="card" id="advice">
+  <h2>What is missing or needs attention</h2>
+  {% if not brief_meta.updated %}<p class="muted">Save the brief to see what is missing, unclear or needs a decision.</p>
+  {% elif not advice %}<p class="notice pass">Nothing missing or contradictory was found in the brief.</p>
+  {% else %}
+  <p class="muted">Checked every time the brief is saved, by fixed rules (the same answers always give the same advice). Each item
+  links to the question it is about.</p>
+  <div class="advice">
+  {% for lvl, (heading, colour) in levels.items() %}{% set items = advice|selectattr('level', 'equalto', lvl)|list %}{% if items %}
+    <h3><span class="pill {{ 'stop' if lvl == 'stop' else colour }}">{{ items|length }}</span> {{ heading }}</h3>
+    <ul>{% for it in items %}<li><a href="#q-{{ it.key }}">{{ it.text }}</a>{% if it.why and not it.text.startswith('Not answered') %}<span class="why">{{ it.why }}</span>{% elif it.why %}<span class="why">Why it matters: {{ it.why }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% endif %}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card" id="plan">
+  <h2>Product and development plan</h2>
+  <p class="muted">Drawn up from the brief: the product, users and access, scope, information and privacy duties{% if conditions.ai %}, AI
+  controls{% endif %}, security requirements, quality targets and a phased roadmap from agreeing the brief to running it, with the
+  open questions above. It changes every time the brief is saved.</p>
+  <p><a class="btn" href="/projects/{{ project.id }}/plan">Open the plan</a>
+     <a class="btn secondary" href="/projects/{{ project.id }}/plan.md">Download (Markdown)</a></p>
+</div>
+
+<div class="card">
+{% include "_profile_form.html" %}
+</div>
+
+<div class="card">
+<details class="section" id="review" {% if runs or error %}open{% endif %}>
+  <summary>Review the code <span class="muted" style="font-size:14px;font-weight:400;margin-left:8px">when the first code is written</span></summary>
+  <p class="muted">Once code exists, review every change here. As a new project, a review fails at MED and above from the first
+  commit, and nothing can be parked as a known issue.</p>
+{% include "_review_form.html" %}
+  <h3 style="margin-top:18px">Reviews of this project</h3>
+  {% if runs %}{% include "_runs.html" %}{% else %}<p class="muted">No reviews yet.</p>{% endif %}
+</details>
+</div>
+{% endblock %}

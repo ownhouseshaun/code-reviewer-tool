@@ -97,7 +97,7 @@ def test_only_admins_change_settings(web):
 def test_review_without_a_zip_shows_the_message_on_the_project_page(web):
     app, c = web
     _login(c)
-    r = c.post("/projects", data={"name": "No Zip", "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    r = c.post("/projects", data={"name": "No Zip", "csrf": _csrf(c.get("/").text), "kind": "existing"}, follow_redirects=False)
     pid = r.headers["location"].split("/")[2].split("?")[0]
     r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(c.get(f"/projects/{pid}").text), "source": "zip"})
     assert r.status_code == 400 and "Choose a zip file." in r.text and "Review the code" in r.text
@@ -108,7 +108,7 @@ def test_full_review_through_the_web_app(web, tmp_path):
     app, c = web
     _login(c)
     csrf = _csrf(c.get("/").text)
-    r = c.post("/projects", data={"name": "Demo App", "csrf": csrf}, follow_redirects=False)
+    r = c.post("/projects", data={"name": "Demo App", "csrf": csrf, "kind": "existing"}, follow_redirects=False)
     pid = r.headers["location"].split("/")[2].split("?")[0]
     page = c.get(f"/projects/{pid}").text
     r = c.post(f"/projects/{pid}/review", data={"csrf": _csrf(page), "source": "zip"},
@@ -134,7 +134,7 @@ def test_full_review_through_the_web_app(web, tmp_path):
 def test_profile_form_saves_and_round_trips(web):
     _, c = web
     _login(c)
-    r = c.post("/projects", data={"name": "Form Test", "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    r = c.post("/projects", data={"name": "Form Test", "csrf": _csrf(c.get("/").text), "kind": "existing"}, follow_redirects=False)
     pid = r.headers["location"].split("/")[2].split("?")[0]
     csrf = _csrf(c.get(f"/projects/{pid}").text)
     c.post(f"/projects/{pid}/profile-form", data={
@@ -143,8 +143,10 @@ def test_profile_form_saves_and_round_trips(web):
         "providers": "Anthropic", "models": "claude-opus-5-5", "services": "Anthropic, Atlassian",
         "routes": "/billing"})
     page = c.get(f"/projects/{pid}").text
-    assert 'value="Shaun"' in page and 'value="/billing"' in page
-    assert re.search(r'value="new" selected', page) and re.search(r'value="public" selected', page)
+    assert 'value="Shaun"' in page and 'value="/billing"' in page and re.search(r'value="public" selected', page)
+    # The stage is chosen when the project is created, not on the profile: a stage sent with the form is ignored.
+    assert 'name="stage"' not in page and "existing project ·" in page
+    assert "stage: existing" in c.get(f"/projects/{pid}").text
 
 
 def test_report_names_are_whitelisted(web):
@@ -157,7 +159,7 @@ def test_report_names_are_whitelisted(web):
 def test_web_app_rejects_folders_and_internal_links(web):
     _, c = web
     _login(c)
-    r = c.post("/projects", data={"name": "P", "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    r = c.post("/projects", data={"name": "P", "csrf": _csrf(c.get("/").text), "kind": "existing"}, follow_redirects=False)
     pid = r.headers["location"].split("/")[2].split("?")[0]
     csrf = _csrf(c.get(f"/projects/{pid}").text)
     assert c.post(f"/projects/{pid}/review", data={"csrf": csrf, "source": "folder", "folder": "/etc"}).status_code == 400
@@ -229,7 +231,7 @@ def test_full_review_of_a_folder_in_the_installed_app(tmp_path):
     app = create_app("desktop", tmp_path / "data", launch_token="t0k")
     c = TestClient(app, base_url="http://127.0.0.1")
     c.get("/launch?t=t0k")
-    r = c.post("/projects", data={"name": "Local", "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    r = c.post("/projects", data={"name": "Local", "csrf": _csrf(c.get("/").text), "kind": "existing"}, follow_redirects=False)
     pid = r.headers["location"].split("/")[2].split("?")[0]
     csrf = _csrf(c.get(f"/projects/{pid}").text)
     r = c.post(f"/projects/{pid}/review", data={"csrf": csrf, "source": "folder", "folder": str(FIXTURE)},
@@ -244,7 +246,7 @@ def test_full_review_of_a_folder_in_the_installed_app(tmp_path):
 # --- managing projects, time, private repositories --------------------------------------------------------
 
 def _new_project(c, name="Delete Me"):
-    r = c.post("/projects", data={"name": name, "csrf": _csrf(c.get("/").text)}, follow_redirects=False)
+    r = c.post("/projects", data={"name": name, "csrf": _csrf(c.get("/").text), "kind": "existing"}, follow_redirects=False)
     return r.headers["location"].split("/")[2].split("?")[0]
 
 
@@ -381,7 +383,7 @@ def test_windows_zips_keep_their_folders(tmp_path):
 
 def _project(c, name):
     csrf = _csrf(c.get("/").text)
-    r = c.post("/projects", data={"name": name, "csrf": csrf}, follow_redirects=False)
+    r = c.post("/projects", data={"name": name, "csrf": csrf, "kind": "existing"}, follow_redirects=False)
     return r.headers["location"].split("/")[2].split("?")[0]
 
 

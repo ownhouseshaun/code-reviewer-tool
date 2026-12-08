@@ -50,10 +50,13 @@ class Outcome:
 
 
 def _commit(root: Path) -> str:
+    from .scanners.base import git_history_here, safe_git_env
+    if git_history_here(root):
+        return "not available (not a git checkout, e.g. uploaded as a zip)"
     try:
-        return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
+        return subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], env=safe_git_env(root),
+                              capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
         return "not available (not a git checkout, e.g. uploaded as a zip)"
 
 
