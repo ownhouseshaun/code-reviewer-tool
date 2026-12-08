@@ -120,7 +120,7 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
   leaves /api out, high), #19 (whole body written to the record, high), #25 (admin route without a role check,
   critical) newly caught; #10 still rated too low; missed #18, #28 (business logic) and #29 (personal records sent
   to the AI: 1.E.2). Good version: 0 findings.
-- **Web app in Docker, code-reviewer 0.9.11, 2026-12-01 (current baseline):** bad Blocked: 17 critical, 34 high,
+- **Web app in Docker, code-reviewer 0.9.11, 2026-12-01 (baseline at the time):** bad Blocked: 17 critical, 34 high,
   3 medium, 1 low; **36 of 40 caught fully**, 1 rated too low (#10), 3 missed (#18, #28 business logic; #29 personal
   records sent to the AI). Good: **Ready to release**, 0 at medium or above; 14 low (the `sharp` LGPL licences,
   PD-F2).
@@ -133,4 +133,6 @@ so the web app run in Docker is the official baseline and may catch more, e.g. #
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #18 (any employee record by ID) and #28 (`employeeId` from the request into the AI, also reported as identity taken from the request) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
 
-**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40**. Good version (run in the PayDesk project, with its profile): nothing at medium or above. Report defects fixed in 0.9.19: node-serialize advice read "Upgrade to <0.0.0 or later" (no fix exists); the npm-only findings (vitest, vite, esbuild, tinypool, vite-node) had generic advice instead of npm's own ("Upgrade vitest to 1.6.1").
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (baseline at the time):** Bad version: **40 of 40**. Good version (run in the PayDesk project, with its profile): nothing at medium or above. Report defects fixed in 0.9.19: node-serialize advice read "Upgrade to <0.0.0 or later" (no fix exists); the npm-only findings (vitest, vite, esbuild, tinypool, vite-node) had generic advice instead of npm's own ("Upgrade vitest to 1.6.1").
+
+**Web app in Docker, code-reviewer 0.9.21, 2026-12-07 (current baseline, supersedes every entry above):** the repository's Dockerfile, driven over HTTP exactly as a browser does, with this pair's profile saved on the project page. Bad version (zip SHA-256 starts F9F6B7A2C22B5246): Blocked, 18 critical, 38 high, 3 medium, 1 low: **40 of 40**. Good version (zip SHA-256 starts 4F67F2F4C9234275): Ready to release; 2 low (sharp's LGPL image library, one notice per library instead of 14 per operating system). Scored by `scripts/score_pair.py` against `expected-bad.json` (rule, file, line and lowest severity for every flaw), not by eye. Both runs of the consistency check identical; every scanner ran, Trivy included.

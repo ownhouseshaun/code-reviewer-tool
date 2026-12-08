@@ -30,6 +30,11 @@ SECRET_ASSIGN = re.compile(
 SECRET_ASSIGN_BARE = re.compile(
     r"""(?im)^(\s*(?:export\s+)?[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|
     client[_-]?secret|credential|database_url|dsn)[\w.-]*\s*[:=]\s*)(?!["'`\[])(\S{4,})""".replace("\n    ", ""))
+# Bank account numbers, known by the name they are stored under: bank_account = "62004518872", "accountNumber": 1234,
+# iban: ZA... A bare 10- or 11-digit number could be anything (an order number, a timestamp), so the name decides.
+BANK_ASSIGN = re.compile(
+    r"""(?ix)(\b[\w.-]*(?:bank[_-]?acc(?:ount|t)?|acc(?:ount)?[_-]?(?:no|nr|num(?:ber)?)\b|acct|iban)[\w.-]*\b["']?\s*[:=]\s*)
+    (["'`]?)([A-Z]{2}\d{2}[A-Z0-9 ]{8,30}[A-Z0-9]|\d[\d -]{4,32}\d)\2(?![\w.])""")
 # Files that are never sent, whatever redaction would do.
 NEVER_SEND = re.compile(r"(?i)(^|/)(\.env(\..*)?|.*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|"
                         r"credentials(\..*)?|secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc|\.netrc)$")
@@ -91,6 +96,11 @@ def redact(text: str) -> tuple[str, dict[str, int]]:
                 return m.group(1) + m.group(2) + f"[REDACTED:{label}]" + m.group(2)
             return f"[REDACTED:{label}]"
         return pattern.sub(repl, s)
+
+    def bank_repl(m: re.Match) -> str:
+        counts["BANK_ACCOUNT"] = counts.get("BANK_ACCOUNT", 0) + 1
+        return m.group(1) + m.group(2) + "[REDACTED:BANK_ACCOUNT]" + m.group(2)
+    text = BANK_ASSIGN.sub(bank_repl, text)
 
     for label, pattern in PATTERNS:
         if label in ("IP",):

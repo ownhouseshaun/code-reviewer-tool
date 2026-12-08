@@ -139,7 +139,7 @@ class PipAuditScanner(Scanner):
                     title=f"{dep['name']} {dep['version']} has {len(ids)} known vulnerabilit{'y' if len(ids) == 1 else 'ies'}",
                     file=where, line=None, tool="pip-audit",
                     evidence=f"{dep['name']}=={dep['version']}: {', '.join(ids)}",
-                    why=(next(iter(vulns.values())).get("description") or "")[:400],
+                    why=_dep_why(ids[0], vulns[ids[0]].get("description") or ""),
                     fix=_fix_advice(dep['name'], dep['version'], fixes),
                     category="dependencies",
                     references=[f"https://osv.dev/vulnerability/{i}" for i in ids],
@@ -170,7 +170,12 @@ class NpmAuditScanner(Scanner):
         for lock in (p for p in iter_files(root) if p.name == "package-lock.json"):
             proc = run([*tool_cmd("npm"), "audit", "--json", "--package-lock-only"], lock.parent)
             data = json.loads(proc.stdout or "{}")
+            try:
+                packages = json.loads(lock.read_text(encoding="utf-8")).get("packages", {})
+            except (OSError, ValueError):
+                packages = {}
             for name, v in data.get("vulnerabilities", {}).items():
+                installed = sorted({str(packages.get(n, {}).get("version", "")) for n in v.get("nodes", [])} - {""})
                 own = [x for x in v.get("via", []) if isinstance(x, dict)]
                 through = sorted({x for x in v.get("via", []) if isinstance(x, str)})
                 evidence = "; ".join(f"{x.get('title', 'advisory')} ({x.get('severity', '?')})" for x in own)[:400]
@@ -178,8 +183,12 @@ class NpmAuditScanner(Scanner):
                     evidence = (evidence + "; " if evidence else "") + f"vulnerable through {', '.join(through)}"
                 findings.append(Finding(
                     rule_id=f"NPM-{name}", severity=Severity.parse(v.get("severity", "moderate")),
-                    title=f"{name} has known vulnerabilities ({v.get('range', '')})",
+                    title=(f"{name} {', '.join(installed)}: known vulnerabilities (affected versions {v.get('range', '?')})"
+                           if installed else f"{name} has known vulnerabilities (affected versions {v.get('range', '?')})"),
                     file=rel(root, lock), line=None, tool="npm-audit", evidence=evidence or name,
+                    why=_dep_why("", "") + (f" {name}'s own code has no listed advisory: it is flagged because it "
+                                            f"depends on {', '.join(through)}, which do{'es' if len(through) == 1 else ''}."
+                                            if through and not own else ""),
                     fix=_npm_fix(name, v.get("fixAvailable")), category="dependencies",
                 ))
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)
@@ -277,6 +286,32 @@ def _fix_version(installed: str, fixed: list[str]) -> str:
     return max(need, key=_vt) if need else "a fixed version"
 
 
+_PLATFORM = re.compile(r"-(darwin|linux|linuxmusl|win32|windows|wasm32|freebsd|openbsd|netbsd|android|sunos|aix)"
+                       r"(-(x64|arm64|arm|ia32|x86|ppc64|ppc64le|riscv64|s390x|mips64el|loong64|universal|gnu|musl|"
+                       r"msvc|gnueabihf|eabi))*$")
+
+
+def _package_family(name: str) -> str:
+    """A package name without its platform suffix: @img/sharp-libvips-linux-x64 -> @img/sharp-libvips."""
+    return _PLATFORM.sub("", name) or name
+
+
+def _one_line(text: str, limit: int) -> str:
+    """A tool's description as one plain line, cut at a word boundary."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def _dep_why(worst_id: str, worst_description: str) -> str:
+    """What a vulnerable library version means, for every library finding, with the worst advisory in its own words."""
+    why = ("This version has publicly listed vulnerabilities. Attackers look for exactly these, and many have "
+           "ready-made exploits, so the risk is real even where the code that uses the library looks fine.")
+    desc = _one_line(worst_description, 300)
+    return f"{why} The most serious ({worst_id}): {desc}" if desc and worst_id else why
+
+
 def _fix_advice(pkg: str, installed: str, fixed: list[str]) -> str:
     """Upgrade advice that never claims more than it can: a vulnerability with no published fix is said so."""
     unfixed = sum(1 for f in fixed if not _versions(f))
@@ -369,6 +404,7 @@ class TrivyScanner(Scanner):
                     rule_id=f"DEP-{pkg}@{ver}", severity=worst, title=title, file=target, line=None, tool="trivy",
                     evidence="; ".join(f"{v['VulnerabilityID']} ({v.get('Severity', '?')}): {v.get('Title', '')}"[:160]
                                        for v in items),
+                    why=_dep_why(items[0].get("VulnerabilityID", ""), items[0].get("Description", "")),
                     fix=_fix_advice(pkg, ver, [v.get("FixedVersion") or "" for v in items]),
                     category="dependencies", references=[v.get("PrimaryURL", "") for v in items][:5],
                 ))
@@ -382,26 +418,37 @@ class TrivyScanner(Scanner):
                     rule_id=f"TRIVY-{m['ID']}", severity=sev,
                     title=m.get("Title", m["ID"]), file=target,
                     line=(m.get("CauseMetadata") or {}).get("StartLine"), tool="trivy",
-                    evidence=m.get("Message", ""), fix=m.get("Resolution", ""), category="configuration",
+                    evidence=m.get("Message", ""), why=_one_line(m.get("Description", ""), 400),
+                    fix=m.get("Resolution", ""), category="configuration",
                 ))
+            # One finding per library: the platform builds of one package (@img/sharp-libvips-linux-x64,
+            # -darwin-arm64, ...) are one licence decision, not one per operating system.
+            families: dict[tuple[str, str], list[dict]] = {}
             for lic in res.get("Licenses") or []:
                 if lic.get("Severity") not in ("HIGH", "CRITICAL"):
                     continue
                 level = licence_level(lic.get("Name", ""))
+                if level in ("strong", "weak"):
+                    families.setdefault((level, _package_family(lic.get("PkgName", ""))), []).append(lic)
+            for (level, family), lics in families.items():
+                names = sorted({lic.get("Name", "") for lic in lics})
+                pkgs = sorted({lic.get("PkgName", "") for lic in lics})
+                who = pkgs[0] if len(pkgs) == 1 else f"{family} ({len(pkgs)} platform builds)"
+                evidence = "; ".join(names) + ("" if len(pkgs) == 1 else f": {', '.join(pkgs)}")
                 if level == "strong":
                     findings.append(Finding(
                         rule_id="LICENSE-RESTRICTED", severity=Severity.HIGH,
-                        title=f"{lic.get('PkgName')} uses a restrictive licence ({lic.get('Name')})",
-                        file=target, line=None, tool="trivy", evidence=lic.get("Name", ""),
+                        title=f"{who} uses a restrictive licence ({'; '.join(names)})",
+                        file=target, line=None, tool="trivy", evidence=evidence,
                         why="Strong copyleft licences (GPL, AGPL, SSPL) can oblige TForge to publish its own code "
                             "when the library is shipped with it or, for AGPL, offered over a network.",
                         fix="Replace the package or get a legal sign-off.", category="licensing",
                     ))
-                elif level == "weak":
+                else:
                     findings.append(Finding(
                         rule_id="LICENSE-WEAK-COPYLEFT", severity=Severity.LOW,
-                        title=f"{lic.get('PkgName')} uses a weak copyleft licence ({lic.get('Name')})",
-                        file=target, line=None, tool="trivy", evidence=lic.get("Name", ""),
+                        title=f"{who} uses a weak copyleft licence ({'; '.join(names)})",
+                        file=target, line=None, tool="trivy", evidence=evidence,
                         why="Weak copyleft (LGPL, MPL, EPL) applies to the library itself, not to TForge code that "
                             "uses it as a separate, replaceable library. Changes to the library, or linking it "
                             "statically into a binary, bring duties that need a legal check.",

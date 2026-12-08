@@ -223,18 +223,22 @@ def markdown(review: Review, fail_at: Severity, policies_dir: Path | None, basel
     out += ["", "### Standards coverage: every clause and control", "",
             "Each clause and Annex A control of the three ISO standards, with how this review covers it. "
             "**issues**: findings mapped to it. **clear**: checked, nothing found. **gap**: a required practice is "
-            "missing. **evidence**: this review supports it; people own the process. **notification**: an organisational duty outside what a code "
+            "missing. **not applicable**: the project does not have what it covers (e.g. AI logging in a project "
+            "without AI). **evidence**: this review supports it; people own the process. **notification**: an organisational duty outside what a code "
             "review can verify.", ""]
     cov = standards.coverage(review)
     for std, name in standards.STANDARD_NAMES.items():
         rows = [c for c in cov if c["standard"] == std]
-        tally = {k: sum(1 for c in rows if c["status"] == k) for k in ("issues", "gap", "clear", "evidence", "notification")}
+        tally = {k: sum(1 for c in rows if c["status"] == k)
+                 for k in ("issues", "gap", "clear", "not-applicable", "evidence", "notification")}
+        na = f"{tally['not-applicable']} not applicable to this project, " if tally["not-applicable"] else ""
         out += [f"#### {name}", "",
-                f"{len(rows)} items: {tally['issues']} with issues, {tally['gap']} gaps, {tally['clear']} checked and clear, "
+                f"{len(rows)} items: {tally['issues']} with issues, {tally['gap']} gaps, {tally['clear']} checked and clear, {na}"
                 f"{tally['evidence']} supported by evidence, {tally['notification']} notifications (organisational duties, never passed or failed).", "",
                 "| Ref | Title | Result | How it is covered |", "|---|---|---|---|"]
         for c in rows:
-            res = {"issues": f"**issues ({c['findings']}, worst {c['worst']})**", "gap": "**gap**"}.get(c["status"], c["status"])
+            res = {"issues": f"**issues ({c['findings']}, worst {c['worst']})**", "gap": "**gap**",
+                   "not-applicable": "not applicable"}.get(c["status"], c["status"])
             out.append(f"| {c['id']} | {c['title']} | {res} | {c['how']} |")
         out.append("")
 

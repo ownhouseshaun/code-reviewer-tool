@@ -95,7 +95,7 @@ in Docker is the official baseline):
   value, and detect-secrets dropped the finding. The command line had no internet access, so it kept it. Fixed in
   0.9.13 with `--no-verify`: found secrets never leave the machine, and a rejected one is still reported.
 
-**Web app in Docker, code-reviewer 0.9.13, 2026-12-02 (current baseline):**
+**Web app in Docker, code-reviewer 0.9.13, 2026-12-02 (baseline at the time):**
 - Bad version: Blocked: 18 critical, 32 high, 2 medium, 6 low. **Caught 36 of 40 fully, at the right severity or
   higher; 0 partly; 0 too low; 4 missed, all business logic (#14, #20, #26, #28).** #11 (Slack webhook) is now a
   critical committed secret.
@@ -130,4 +130,6 @@ in Docker is the official baseline):
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #14 (`queryset = Claim.objects.all()` in the API), #20 (any claim by number), #26 (self-approval) and #28 (bulk delete without an owner filter) now caught: **40 of 40** on the command line. Good version: nothing at medium or above.
 
-**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40**. Good version: nothing at medium or above. Same "Nothing found for: known security holes in Python libraries" defect as Claims Portal (pip-audit found 7), fixed in 0.9.19.
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (baseline at the time):** Bad version: **40 of 40**. Good version: nothing at medium or above. Same "Nothing found for: known security holes in Python libraries" defect as Claims Portal (pip-audit found 7), fixed in 0.9.19.
+
+**Web app in Docker, code-reviewer 0.9.21, 2026-12-07 (current baseline, supersedes every entry above):** the repository's Dockerfile, driven over HTTP exactly as a browser does, with this pair's profile saved on the project page. Bad version (zip SHA-256 starts 28FC6D4CAAA201C3): Blocked, 18 critical, 38 high, 2 medium, 6 low: **40 of 40**. Good version (zip SHA-256 starts 24607B01E30EEE56): Ready to release; 5 low (Bandit notices: a test password in `claims/tests/test_views.py` twice, and the `wkhtmltopdf` call in `claims/views.py` three times). Each is accurate and low. Scored by `scripts/score_pair.py` against `expected-bad.json` (rule, file, line and lowest severity for every flaw), not by eye. Both runs of the consistency check identical; every scanner ran, Trivy included.

@@ -28,6 +28,57 @@ def rule_languages() -> set[str]:
 # Bandit checks that only say "review this call"; they stay visible but cannot block.
 AUDIT_ONLY = {"B310", "B404", "B603", "B607"}
 
+# Bandit gives only a one-line title and a CWE number. These say what each common finding means and how to fix
+# it. B324's own title suggests usedforsecurity=False, which only silences the warning: for passwords the fix is a
+# slow, salted hash, so the advice here says so.
+BANDIT_ADVICE: dict[str, tuple[str, str]] = {
+    "B105": ("A password or key appears to be written in the code. Anyone with a copy of the code has it.",
+             "Read it from an environment variable or secret store; rotate it if it is real."),
+    "B106": ("A password or key is passed to a function as a literal in the code.",
+             "Read it from an environment variable or secret store; rotate it if it is real."),
+    "B107": ("A function has a password or key as a default argument value.",
+             "Remove the default and require the caller to supply it from configuration."),
+    "B108": ("A fixed file name in a shared temporary folder (/tmp) can be guessed. Another user on the machine can "
+             "create or link it first and read or replace the data.",
+             "Use tempfile.mkstemp() or tempfile.TemporaryDirectory(), which create files with unpredictable names."),
+    "B110": ("An error is caught and ignored (except: pass), so failures look like success.",
+             "Log the exception, and re-raise where the operation matters."),
+    "B112": ("An error is caught and the loop continues silently, so failures look like success.",
+             "Log the exception before continuing."),
+    "B113": ("An outgoing request has no timeout, so a slow or hostile server can hang the worker indefinitely.",
+             "Pass timeout= to every requests call (for example timeout=10)."),
+    "B201": ("The Flask debugger is enabled. It lets anyone who can reach the app run code on the server.",
+             "Never pass debug=True in code; read it from an environment setting that is off in production."),
+    "B301": ("pickle can run any code while loading. Loading data someone else controls gives them the server.",
+             "Use JSON or another data-only format for anything that comes from outside."),
+    "B303": ("MD5 and SHA-1 are broken: collisions can be made and passwords hashed with them are cracked quickly.",
+             "For passwords use bcrypt or argon2; for integrity use SHA-256 or better."),
+    "B304": ("A weak or broken cipher is used, so the data it protects can be read.",
+             "Use AES-GCM or ChaCha20-Poly1305 from the cryptography library."),
+    "B311": ("The random module is predictable. Tokens, codes or passwords made with it can be guessed.",
+             "Use the secrets module (secrets.token_urlsafe, secrets.randbelow) for anything security-related."),
+    "B324": ("MD5 and SHA-1 are broken: passwords hashed with them are cracked in seconds, and collisions can be "
+             "made. Setting usedforsecurity=False only silences this warning; it does not make the hash safe.",
+             "For passwords use bcrypt or argon2 (passlib, argon2-cffi); for integrity use SHA-256 or better. Use "
+             "usedforsecurity=False only where the hash really has no security purpose, such as a cache key."),
+    "B403": ("The pickle module is imported. Loading pickled data from outside lets the sender run code.",
+             "Check every pickle.load/loads only reads data the application itself wrote; prefer JSON."),
+    "B404": ("The subprocess module is imported. Commands built from outside data can run other commands.",
+             "Pass commands as a list, never with shell=True, and never include unchecked outside data."),
+    "B501": ("Certificate checking is turned off, so anyone on the network path can impersonate the server.",
+             "Remove verify=False; point verify= at the internal CA bundle if needed."),
+    "B506": ("yaml.load with an unsafe loader can create any Python object, which lets the sender run code.",
+             "Use yaml.safe_load()."),
+    "B602": ("A shell command is run with shell=True. Any outside data in it can add extra commands.",
+             "Pass a list of arguments to subprocess.run without shell=True."),
+    "B605": ("A command is run through the shell (os.system or similar). Outside data in it can add commands.",
+             "Use subprocess.run with a list of arguments instead."),
+    "B608": ("SQL is built from strings. If any part comes from a user they can read or change any data.",
+             "Use placeholders and pass values separately (cursor.execute(\"... WHERE id = %s\", (id,)))."),
+    "B104": ("The server listens on every network interface, so it can be reached from other machines.",
+             "Bind to 127.0.0.1 unless it must be reachable, and put it behind the proper network controls."),
+}
+
 RULES_DIR = Path(__file__).resolve().parent.parent / "rules" / "semgrep"
 
 
@@ -153,11 +204,15 @@ class BanditScanner(Scanner):
                 sev = Severity.BLOCKER
             elif r["test_id"] == "B602" and r["issue_confidence"] == "HIGH" and sev < Severity.BLOCKER:
                 sev = Severity.BLOCKER
+            cwe = f"CWE-{r['issue_cwe']['id']}" if r.get("issue_cwe") else ""
+            why, fix = BANDIT_ADVICE.get(r["test_id"], ("", ""))
+            if not fix and r.get("more_info"):
+                fix = f"Follow Bandit's guidance for this check: {r['more_info']}"
             findings.append(Finding(
                 rule_id=f"BANDIT-{r['test_id']}", severity=sev, title=r["issue_text"],
                 file=rel(root, r["filename"]), line=r["line_number"], tool="bandit",
                 evidence=r.get("code", "").strip()[:300],
-                why=f"CWE-{r['issue_cwe']['id']}" if r.get("issue_cwe") else "",
+                why=f"{why} ({cwe})" if why and cwe else (why or cwe), fix=fix,
                 references=[r.get("more_info", "")],
             ))
         return ScannerResult(self.name, self.covers, Status.RAN, "", findings)

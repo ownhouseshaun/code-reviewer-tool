@@ -58,7 +58,7 @@ CHECK_NAMES = {
 CONTRADICTED_BY = {
     "Login checks": {"authorization"}, "Database": {"injection"}, "Secrets": {"secrets"},
     "Output escaping": {"injection"}, "Dependency lock": {"DEP-NO-LOCKFILE", "DEP-UNPINNED"},
-    "Secret hygiene": {"HYG-GITIGNORE-ENV"}, "Container user": {"HYG-DOCKER-ROOT"},
+    "Secret hygiene": {"HYG-GITIGNORE-ENV"}, "Container user": {"HYG-DOCKER-ROOT", "TRIVY-DS-0002"},
     "Automated tests": {"HYG-NO-TESTS"}, "Passwords": {"authentication"},
 }
 
@@ -267,12 +267,14 @@ def write(review: Review, passed: bool, reasons: list[str], profile, fail_at: Se
     cov = standards.coverage(review)
     for std, name in standards.STANDARD_NAMES.items():
         rows = [c for c in cov if c["standard"] == std]
-        auto = [c for c in rows if c["treatment"] == standards.AUTOMATED]
+        auto = [c for c in rows if c["treatment"] == standards.AUTOMATED and c["status"] != "not-applicable"]
+        na = sum(1 for c in rows if c["status"] == "not-applicable")
         bad = [c for c in auto if c["status"] in ("issues", "gap")]
         ev = sum(1 for c in rows if c["status"] == "evidence")
         ppl = sum(1 for c in rows if c["status"] == "notification")
         line = (f"- **{name}** ({len(rows)} clauses and controls): {len(auto)} checked in the code"
                 + (f", of which {len(bad)} need attention" if bad else ", all clear")
+                + (f"; {na} not applicable to this project" if na else "")
                 + f"; {ev} supported by this review's records; {ppl} are organisational duties (notifications below, never passed or failed).")
         out.append(line)
         for c in bad:

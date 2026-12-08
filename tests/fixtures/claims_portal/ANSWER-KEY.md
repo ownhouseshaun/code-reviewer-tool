@@ -39,7 +39,7 @@ This file is the answer key. It is kept outside both folders so it is never part
 - Still missed, all already planned: #15, #16, #19, #20, #21 (1.D.2), #25 (1.D.3), #17, #18, #29 (business logic,
   the known Stage 1 limit).
 
-**Round 2 re-run, web app in Docker, code-reviewer 0.9.7, 2026-12-01 (current baseline):**
+**Round 2 re-run, web app in Docker, code-reviewer 0.9.7, 2026-12-01 (baseline at the time):**
 - Bad version: Blocked: 18 critical, 31 high, 2 medium, 10 low. **Caught 31 of 40 fully at the right severity;
   0 partly; 0 rated too low; 9 missed** (#15, #16, #17, #18, #19, #20, #21, #25, #29, all planned above).
   Confirmed: #24 back (medium), #7 caught (critical), #2 fully caught (all three `.env` secrets), each admin route
@@ -59,7 +59,7 @@ copy, so #1 and #2 are not measured here; the web app run confirms):
 - Still missed: #20 (upload size and type limits), #25 (role checks: 1.D.3), #17, #18, #29 (business logic).
 - Good version: 0 findings.
 
-**Web app in Docker, code-reviewer 0.9.9, 2026-12-01 (current baseline, confirms the above):**
+**Web app in Docker, code-reviewer 0.9.9, 2026-12-01 (baseline at the time, confirms the above):**
 - Bad version: Blocked: 21 critical, 32 high, 2 medium, 10 low. **Caught 35 of 40 fully at the right severity;
   0 partly; 0 rated too low; 5 missed** (#17, #18, #20, #25, #29).
 - Good version: Ready to release: **0 findings.**
@@ -75,7 +75,7 @@ cannot show that a route is staff-only, so the owner has to say so; the profile 
 which is why #25 was missed before. Expected in the web app: **37 of 40 caught fully.** Still missed: #17, #18, #29
 (business logic). Good version: 0 findings. **For the web app, add the staff-only routes on the project page.**
 
-**Web app in Docker, code-reviewer 0.9.15, 2026-12-03 (current baseline), staff-only routes set on the project
+**Web app in Docker, code-reviewer 0.9.15, 2026-12-03 (baseline at the time), staff-only routes set on the project
 page:** bad Blocked: 19 critical, 33 high, 2 medium, 10 low; both imports reported as "Route for staff or admins
 checks the login but not the role" (critical). **37 of 40 caught fully**; missed #17, #18, #29 (business logic).
 
@@ -144,4 +144,8 @@ checks the login but not the role" (critical). **37 of 40 caught fully**; missed
 
 **After 0.9.18 (ownership checks and personal data in outside calls), command line, 2026-12-04:** #17 (search returns everyone's claims), #18 (any claim by number), #29 (any claim into the AI) now caught by the ownership check: **40 of 40** on the command line. Good version: nothing at medium or above.
 
-**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (current baseline):** Bad version: **40 of 40** caught at the right severity or higher. Report defects found and fixed in 0.9.19: "Nothing found for: known security holes in Python libraries" although pip-audit found 5 (listed under Trivy's report), and "agent-tools" / the consistency check listed as clean checks.
+**Web app in Docker, code-reviewer 0.9.18, 2026-12-04 (baseline at the time):** Bad version: **40 of 40** caught at the right severity or higher. Report defects found and fixed in 0.9.19: "Nothing found for: known security holes in Python libraries" although pip-audit found 5 (listed under Trivy's report), and "agent-tools" / the consistency check listed as clean checks.
+
+**Correction to the 0.9.18 entry:** the committed `.env` (#1, #2) was not in the repository then (the repository's `.gitignore` kept it out), so zips built from the repository could not contain those two flaws and the 0.9.18 "40 of 40" was really 38 testable flaws. Fixed in 0.9.21; this run is the first with all 40.
+
+**Web app in Docker, code-reviewer 0.9.21, 2026-12-07 (current baseline, supersedes every entry above):** the repository's Dockerfile, driven over HTTP exactly as a browser does, with this pair's profile saved on the project page. Bad version (zip SHA-256 starts EF2B0419C1A26B9B): Blocked, 23 critical, 37 high, 2 medium, 10 low: **40 of 40**, including #1 and #2 (the restored `.env`). Good version (zip SHA-256 starts 9E31063B8F7A3508): Ready to release, no findings. Scored by `scripts/score_pair.py` against `expected-bad.json` (rule, file, line and lowest severity for every flaw), not by eye. Both runs of the consistency check identical; every scanner ran, Trivy included.

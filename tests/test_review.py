@@ -1066,3 +1066,173 @@ def test_reports_name_the_uploaded_zip_with_its_fingerprint(tmp_path):
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("main.py", "print('hi')\n")
     assert zip_fingerprint(z) == hashlib.sha256(z.read_bytes()).hexdigest()[:16].upper()
+
+
+def test_bandit_findings_explain_and_fix_and_md5_advice_is_not_usedforsecurity():
+    """0.9.20 web run: Bandit findings said only 'CWE-327' and gave no fix; B324's title suggests
+    usedforsecurity=False, which hides an MD5 password hash instead of fixing it."""
+    from code_reviewer.scanners.static import BANDIT_ADVICE
+    why, fix = BANDIT_ADVICE["B324"]
+    assert "only silences" in why and "bcrypt" in fix
+    for tid in ("B105", "B108", "B403", "B404", "B110"):
+        assert all(BANDIT_ADVICE[tid]), tid
+
+
+def test_secret_evidence_names_the_setting_and_never_shows_the_value():
+    """0.9.20 web run: a gitleaks finding showed only 'REDACTED'. The setting name is now shown, the value never;
+    a name that could itself be part of a credential is masked too."""
+    from code_reviewer.scanners.secrets import _mask
+    from code_reviewer.ai.redact import redact
+    # Credential-shaped values are built here, so this file holds nothing a secret scanner (ours included) reports.
+    aws, gh = "AKIA" + "Z" * 16, "ghp" + "_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+    shown = _mask(f'AWS_ACCESS_KEY_ID = "{aws}"')
+    assert shown == 'AWS_ACCESS_KEY_ID = [REDACTED:SECRET] (22 characters)'
+    assert redact(shown)[0] == shown          # the report's own redaction pass leaves it readable
+    assert _mask("export SMTP_PASSWORD=hunter2hunter2") == "export SMTP_PASSWORD=[REDACTED:SECRET] (14 characters)"
+    assert "AKIA" not in _mask(f"{aws}:secretvalue123")
+    assert "ghp_" not in _mask(f"{gh}: x")
+    assert "zzzz" not in _mask('client = make(token="zzzzzzzzzzzzzzzzzzzz")')
+
+
+def test_no_empty_list_notice_when_the_profile_says_no_ai(tmp_path):
+    """0.9.20 LoanDesk report: 'ai.approved_providers is empty, so that check is off' although the profile says the
+    project uses no AI, where the stricter 'no AI provider at all' check applies."""
+    from code_reviewer import profile
+    (tmp_path / ".code-reviewer.yml").write_text("ai:\n  uses_ai: false\n  approved_providers: []\n  approved_models: []\n")
+    assert not [p for p in profile.load(tmp_path).problems if "is empty" in p]
+    (tmp_path / ".code-reviewer.yml").write_text("ai:\n  uses_ai: true\n  approved_providers: []\n")
+    assert [p for p in profile.load(tmp_path).problems if "approved_providers is empty" in p]
+
+
+def test_standards_counts_add_up_when_an_item_is_not_applicable(tmp_path):
+    """0.9.20 LoanDesk report: ISO 42001 listed '0 with issues, 0 gaps, 3 clear, 18 evidence, 43 notifications' (64 of
+    65); the summary said 4 were checked and clear. A.6.2.8 (AI logging) is not applicable without AI."""
+    from code_reviewer import profile, report, standards, summary
+    from code_reviewer.models import Review
+    review = Review(target="x", commit="", started="2026-12-07T00:00:00+00:00", results=[])
+    rows = [c for c in standards.coverage(review) if c["standard"] == "ISO42001"]
+    na = sum(1 for c in rows if c["status"] == "not-applicable")
+    assert na >= 1
+    tech = report.markdown(review, Severity.MED, None, [])
+    line = next(ln for ln in tech.splitlines() if ln.startswith(f"{len(rows)} items:"))
+    assert sum(int(n) for n in __import__("re").findall(r"(\d+) (?:with|gaps|checked|not app|supported|notif)", line)) \
+        == len(rows), line
+    plain = summary.write(review, True, [], profile.load(tmp_path), Severity.MED)
+    assert f"{na} not applicable to this project" in plain
+
+
+def test_every_test_pair_has_a_complete_machine_checkable_answer_key():
+    """scripts/score_pair.py scores a review of each bad version against these; every planted flaw must be in them."""
+    import re
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    from score_pair import RANK, score
+    for name in ("claims_portal", "paydesk", "expensedesk", "agentdesk", "loandesk"):
+        exp = json.loads((Path(__file__).parent / "fixtures" / name / "expected-bad.json").read_text())
+        assert [f["n"] for f in exp["flaws"]] == list(range(1, 41)), name
+        for flaw in exp["flaws"]:
+            assert flaw["need"], (name, flaw["n"])
+            for need in flaw["need"]:
+                re.compile(need["rule"])
+                assert need["min"] in RANK, (name, flaw["n"])
+        caught, problems = score(exp, {"findings": []})
+        assert caught == [] and len(problems) == 40       # an empty review catches nothing
+
+
+def test_bank_account_numbers_are_masked_by_the_name_they_are_stored_under():
+    """Reports quote code; a bank account number in seed data must not be copied into them. The name decides,
+    because a bare 10-digit number could be an order number or a timestamp."""
+    from code_reviewer.ai.redact import redact
+    seed = '{"name": "Thandi Mokoena", "bank_account": "1234509876", "salary": 45000}'
+    out, counts = redact(seed)
+    assert "1234509876" not in out and '"bank_account": "[REDACTED:BANK_ACCOUNT]"' in out and counts["BANK_ACCOUNT"] == 1
+    assert "45000" in out
+    for kept in ("account_id = 12345678", "accounts = 1234567", "account_count: 123456", 'bankAccountType = "cheque"',
+                 "bank_account_verified = 1", "order_number = 1234509876"):
+        assert redact(kept)[0] == kept, kept
+
+
+def _fake_tool(monkeypatch, module, stdout):
+    class Done:
+        returncode, stderr = 0, ""
+    Done.stdout = json.dumps(stdout)
+    monkeypatch.setattr(module, "run", lambda cmd, cwd, **k: Done())
+    monkeypatch.setattr(module, "tool_cmd", lambda name: [name])
+
+
+def test_trivy_library_and_setting_findings_say_what_they_mean(monkeypatch, tmp_path):
+    """Every finding explains the risk: a vulnerable library and a Dockerfile setting too, not only a fix."""
+    from code_reviewer.scanners import deps
+    _fake_tool(monkeypatch, deps, {"Results": [
+        {"Target": "requirements.txt", "Vulnerabilities": [
+            {"PkgName": "PyYAML", "InstalledVersion": "5.3", "VulnerabilityID": "CVE-2020-1747", "Severity": "CRITICAL",
+             "Title": "arbitrary command execution", "FixedVersion": "5.3.1",
+             "Description": "A vulnerability was discovered in the PyYAML library\nwhen processing untrusted YAML."},
+            {"PkgName": "PyYAML", "InstalledVersion": "5.3", "VulnerabilityID": "CVE-2020-14343", "Severity": "HIGH",
+             "Title": "incomplete fix", "FixedVersion": "5.4"}]},
+        {"Target": "Dockerfile", "Misconfigurations": [
+            {"ID": "DS-0002", "Status": "FAIL", "Severity": "HIGH", "Title": "Image user should not be 'root'",
+             "Message": "Specify at least 1 USER command", "Resolution": "Add 'USER <non root user name>' line",
+             "Description": "Running containers with 'root' user can lead to a container escape situation."}]}]})
+    (tmp_path / "requirements.txt").write_text("PyYAML==5.3\n")
+    found = {f.rule_id: f for f in deps.TrivyScanner().scan(tmp_path).findings}
+    lib = found["DEP-PyYAML@5.3"]
+    assert lib.why.startswith("This version has publicly listed vulnerabilities.")
+    assert "(CVE-2020-1747): A vulnerability was discovered in the PyYAML library when processing" in lib.why
+    assert found["TRIVY-DS-0002"].why == "Running containers with 'root' user can lead to a container escape situation."
+
+
+def test_npm_audit_title_names_the_installed_version_and_explains_transitive_findings(monkeypatch, tmp_path):
+    from code_reviewer.scanners import deps
+    _fake_tool(monkeypatch, deps, {"vulnerabilities": {
+        "tinypool": {"severity": "critical", "range": "<=2.1.1", "nodes": ["node_modules/tinypool"],
+                     "via": [{"title": "Prototype Pollution gadget", "severity": "critical"}], "fixAvailable": True},
+        "vite-node": {"severity": "moderate", "range": "<=2.2.0-beta.2", "nodes": ["node_modules/vite-node"],
+                      "via": ["vite"], "fixAvailable": True}}})
+    (tmp_path / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"name": "x"}, "node_modules/tinypool": {"version": "0.8.4"}, "node_modules/vite-node": {"version": "1.6.0"}}}))
+    found = {f.rule_id: f for f in deps.NpmAuditScanner().scan(tmp_path).findings}
+    assert found["NPM-tinypool"].title == "tinypool 0.8.4: known vulnerabilities (affected versions <=2.1.1)"
+    assert found["NPM-tinypool"].why.startswith("This version has publicly listed vulnerabilities.")
+    assert "own code has no listed advisory" not in found["NPM-tinypool"].why
+    assert "vite-node's own code has no listed advisory: it is flagged because it depends on vite, which does." \
+        in found["NPM-vite-node"].why
+
+
+def test_good_versions_get_only_true_improvement_suggestions(tmp_path):
+    """'Worth improving' must never tell the owner to add what the code already does, in any language: Go's
+    os.Getenv and go.sum, db.QueryRowContext(ctx, "... $1"), Django forms, Depends(auth.current_user), a
+    'login failed' log line, and React's own escaping all count. What is left must be really missing."""
+    import shutil
+    from code_reviewer.scanners.strengths import StrengthsScanner
+    expected = {"claims_portal": set(), "paydesk": set(), "expensedesk": set(),
+                "agentdesk": {"Input validation"},      # request.json() is used without a schema
+                "loandesk": {"Environments"}}           # no APP_ENV or similar setting
+    for name, want in expected.items():
+        # Outside tests/fixtures, as an uploaded zip is (the scanner skips fixture folders inside a project).
+        dest = tmp_path / name
+        shutil.copytree(Path(__file__).parent / "fixtures" / name / "good", dest)
+        r = StrengthsScanner().scan(dest)
+        assert {i["area"] for i in r.improvements} == want, name
+    react = {s["area"]: s["detail"] for s in StrengthsScanner().scan(tmp_path / "paydesk").strengths}
+    assert react["Output escaping"].startswith("Text is rendered through React")
+    shutil.copytree(Path(__file__).parent / "fixtures" / "paydesk" / "bad", tmp_path / "paydesk-bad")
+    assert "Output escaping" in {i["area"] for i in StrengthsScanner().scan(tmp_path / "paydesk-bad").improvements}
+
+
+def test_platform_builds_of_one_library_are_one_licence_finding(monkeypatch, tmp_path):
+    """sharp ships its LGPL libvips once per operating system; that is one licence decision, not fourteen."""
+    from code_reviewer.scanners import deps
+    lics = [{"PkgName": f"@img/sharp-libvips-{p}", "Name": "LGPL-3.0-or-later", "Severity": "HIGH"}
+            for p in ("darwin-arm64", "linux-x64", "linuxmusl-arm64")]
+    lics += [{"PkgName": "@img/sharp-win32-x64", "Name": "Apache-2.0 AND LGPL-3.0-or-later", "Severity": "HIGH"},
+             {"PkgName": "some-linux-tool", "Name": "LGPL-2.1-only", "Severity": "HIGH"},
+             {"PkgName": "gpl-thing", "Name": "GPL-3.0-only", "Severity": "HIGH"}]
+    _fake_tool(monkeypatch, deps, {"Results": [{"Target": "package-lock.json", "Licenses": lics}]})
+    (tmp_path / "package-lock.json").write_text("{}")
+    titles = sorted(f.title for f in deps.TrivyScanner().scan(tmp_path).findings)
+    assert titles == [
+        "@img/sharp-libvips (3 platform builds) uses a weak copyleft licence (LGPL-3.0-or-later)",
+        "@img/sharp-win32-x64 uses a weak copyleft licence (Apache-2.0 AND LGPL-3.0-or-later)",
+        "gpl-thing uses a restrictive licence (GPL-3.0-only)",
+        "some-linux-tool uses a weak copyleft licence (LGPL-2.1-only)"]
